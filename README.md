@@ -52,6 +52,7 @@ Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely
 | **System Tray** | Minimizes to the notification area with a live countdown tooltip and right-click quick menu. |
 | **Windows Startup** | One-click toggle to launch silently in the background when Windows boots up. |
 | **Media Playback Detection** | Pauses the countdown after 5 seconds of sustained audible playback from supported browsers and media players. Brief notification sounds and silent audio sessions do not reset the timer; short silent gaps during confirmed playback are tolerated for up to 2 seconds. |
+| **Fullscreen Games** | Game audio and fullscreen mode do not pause the inactivity timer. In Overlay mode, a foreground fullscreen app covering a selected display is temporarily minimized at blackout so it cannot hide the black panels or retain exclusive fullscreen; it is restored on wake. Video/media and configured Teams pauses still take priority. |
 
 ---
 
@@ -63,8 +64,9 @@ No external SDKs or runtime downloads required! Compiles natively with the built
 build.bat
 ```
 
-Run the settings regression tests in PowerShell (temporary files only; real
-settings and Windows startup entries are not changed):
+Run the regression tests in PowerShell (temporary files only; real settings and
+Windows startup entries are not changed; fullscreen detection is tested without
+opening windows or blanking the screen):
 
 ```powershell
 .\Tests\Run-Tests.ps1
