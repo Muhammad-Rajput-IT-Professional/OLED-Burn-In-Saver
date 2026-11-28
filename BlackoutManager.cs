@@ -15,8 +15,32 @@ namespace OLEDSaver
             public uint dwTime;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
         [DllImport("user32.dll")]
         private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetShellWindow();
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int command);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
@@ -29,8 +53,11 @@ namespace OLEDSaver
         private const int SC_MONITORPOWER = 0xF170;
         private const int MONITOR_OFF = 2;
         private const uint MOUSEEVENTF_MOVE = 0x0001;
+        private const int SW_RESTORE = 9;
+        private const int SW_MINIMIZE = 6;
 
         private List<BlackoutForm> _activeForms = new List<BlackoutForm>();
+        private IntPtr _minimizedFullscreenWindow = IntPtr.Zero;
         private Timer _wakeWatchTimer;
         private Point _blankedCursorPos;
         private int _sensitivityPixels = 10;
@@ -86,6 +113,8 @@ namespace OLEDSaver
                 }
                 else
                 {
+                    MinimizeFullscreenWindow(targetScreenBounds);
+
                     // Pure OLED Blackout Overlay (#000000)
                     // Creates true pitch-black window on selected monitors only
                     foreach (Rectangle bounds in targetScreenBounds)
@@ -150,6 +179,17 @@ namespace OLEDSaver
                     _isCursorHidden = false;
                 }
 
+                if (_minimizedFullscreenWindow != IntPtr.Zero)
+                {
+                    IntPtr fullscreenWindow = _minimizedFullscreenWindow;
+                    _minimizedFullscreenWindow = IntPtr.Zero;
+                    if (IsIconic(fullscreenWindow))
+                    {
+                        ShowWindow(fullscreenWindow, SW_RESTORE);
+                        SetForegroundWindow(fullscreenWindow);
+                    }
+                }
+
                 if (_isHardwarePowerOff)
                 {
                     // Wake hardware monitors smoothly by simulating a 1-pixel micro-jitter.
@@ -174,6 +214,31 @@ namespace OLEDSaver
                     BlackoutEnded(this, EventArgs.Empty);
                 }
             }
+        }
+
+        private void MinimizeFullscreenWindow(List<Rectangle> targetScreenBounds)
+        {
+            IntPtr foreground = GetForegroundWindow();
+            RECT rect;
+            if (foreground == IntPtr.Zero || foreground == GetShellWindow() ||
+                IsIconic(foreground) || !GetWindowRect(foreground, out rect)) return;
+
+            Rectangle windowBounds = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            if (!CoversSelectedDisplay(windowBounds, targetScreenBounds)) return;
+
+            // Release exclusive fullscreen without making a black panel itself
+            // fullscreen, which would suppress notification sounds.
+            _minimizedFullscreenWindow = foreground;
+            ShowWindow(foreground, SW_MINIMIZE);
+        }
+
+        internal static bool CoversSelectedDisplay(Rectangle windowBounds, List<Rectangle> targetScreenBounds)
+        {
+            foreach (Rectangle bounds in targetScreenBounds)
+            {
+                if (windowBounds.Contains(bounds)) return true;
+            }
+            return false;
         }
 
         private void WakeWatchTimer_Tick(object sender, EventArgs e)
