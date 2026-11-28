@@ -673,16 +673,16 @@ namespace OLEDSaver
             {
                 if (_blackoutManager != null && _blackoutManager.IsBlackoutActive)
                 {
-                    _blackoutManager.RequestWakeUp();
+                    this.BeginInvoke((Action)(() => _blackoutManager.HandleKeyboardActivity()));
                 }
             };
 
             // Wake up immediately when physical mouse input is detected
             _inputWatcher.MouseActivityDetected += (s, e) =>
             {
-                if (_blackoutManager != null && _blackoutManager.IsBlackoutActive)
+                if (_blackoutManager != null)
                 {
-                    _blackoutManager.RequestWakeUp();
+                    _blackoutManager.HandleMouseActivity(e);
                 }
             };
 
@@ -1034,7 +1034,10 @@ namespace OLEDSaver
 
             if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID)
             {
-                TriggerBlackoutNow();
+                if (_blackoutManager != null && _blackoutManager.IsBlackoutActive)
+                    _blackoutManager.RequestWakeUp();
+                else
+                    TriggerBlackoutNow();
             }
 
             if (_inputWatcher != null)
@@ -1043,6 +1046,23 @@ namespace OLEDSaver
             }
 
             base.WndProc(ref m);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (_inputWatcher != null) _inputWatcher.RegisterInput(this.Handle);
+            if (_settings != null) UpdateHotkey();
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            if (_isHotKeyRegistered)
+            {
+                UnregisterHotKey(this.Handle, HOTKEY_ID);
+                _isHotKeyRegistered = false;
+            }
+            base.OnHandleDestroyed(e);
         }
 
         private void UIUpdateTimer_Tick(object sender, EventArgs e)
@@ -1128,6 +1148,7 @@ namespace OLEDSaver
                 }
             }
 
+            UpdateStatusBadge();
             TimeSpan idle = (_settings.IdleMode == "KeyboardOnly")
                 ? _inputWatcher.GetKeyboardIdleTime()
                 : _inputWatcher.GetSystemInputIdleTime();
@@ -1148,8 +1169,8 @@ namespace OLEDSaver
 
             int idleMin = (int)idle.TotalMinutes;
             int idleSec = idle.Seconds;
-            _lblIdleDetails.Text = string.Format("Idle: {0:D2}:{1:D2} • Target: {1} min ({2})",
-                idleMin, _settings.TimeoutMinutes, _settings.IdleMode == "KeyboardOnly" ? "No typing" : "No input");
+            _lblIdleDetails.Text = string.Format("Idle: {0:D2}:{1:D2} • Target: {2} min ({3})",
+                idleMin, idleSec, _settings.TimeoutMinutes, _settings.IdleMode == "KeyboardOnly" ? "No typing" : "No input");
 
             double pct = idle.TotalMilliseconds / target.TotalMilliseconds;
             if (pct < 0) pct = 0;
@@ -1205,6 +1226,7 @@ namespace OLEDSaver
                 }
             }
 
+            _blackoutManager.UseRawMouseInput = _inputWatcher.IsRawInputRegistered;
             _blackoutManager.StartAction(_settings.ScreenAction, targetBounds, _settings.WakeSensitivityPixels);
         }
 

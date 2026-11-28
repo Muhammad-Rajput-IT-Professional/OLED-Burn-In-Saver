@@ -12,7 +12,8 @@ namespace OLEDSaver
     internal static class Environment
     {
         internal static string Root;
-        internal static int TickCount { get { return System.Environment.TickCount; } }
+        internal static int? TestTickCount;
+        internal static int TickCount { get { return TestTickCount ?? System.Environment.TickCount; } }
         internal static class SpecialFolder
         {
             internal const System.Environment.SpecialFolder LocalApplicationData = System.Environment.SpecialFolder.LocalApplicationData;
@@ -116,6 +117,7 @@ internal static class SettingsTests
             TestTeamsCheckboxRestoration(saved);
             Console.WriteLine("PASS: local storage, migration, PC isolation, preference round-trips, checkbox restoration.");
             FullscreenTests.Run();
+            InputTests.Run();
         }
         finally
         {

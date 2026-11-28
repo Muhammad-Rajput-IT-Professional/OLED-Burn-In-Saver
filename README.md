@@ -48,11 +48,12 @@ Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely
 | **Two Idle Protection Modes** | **Pure OLED Blackout Overlay** (instant 0ms wake, per-monitor) OR **Hardware Screen Power Off** (cuts video signal to all displays). |
 | **Per-Display Selection** | Choose any individual display or combination in Overlay mode. Non-selected displays stay untouched. |
 | **Instant Wake-Up** | Moving the mouse (configurable sensitivity), clicking, or pressing any key immediately dismisses the action. |
-| **Global Hotkey** | Press **`Ctrl + Alt + B`** anywhere in Windows to trigger the action immediately. |
+| **Global Hotkey** | Press **`Ctrl + Alt + B`** anywhere in Windows to trigger the action immediately; press it again to dismiss blackout. |
 | **System Tray** | Minimizes to the notification area with a live countdown tooltip and right-click quick menu. |
 | **Windows Startup** | One-click toggle to launch silently in the background when Windows boots up. |
 | **Media Playback Detection** | Pauses the countdown after 5 seconds of sustained audible playback from supported browsers and media players. Brief notification sounds and silent audio sessions do not reset the timer; short silent gaps during confirmed playback are tolerated for up to 2 seconds. |
 | **Fullscreen Games** | Game audio and fullscreen mode do not pause the inactivity timer. In Overlay mode, a foreground fullscreen app covering a selected display is temporarily minimized at blackout so it cannot hide the black panels or retain exclusive fullscreen; it is restored on wake. Video/media and configured Teams pauses still take priority. |
+| **Captured Mouse Support** | Background raw mouse and keyboard input drive inactivity and wake detection even when a game captures or recenters the cursor. Mouse movement uses the configured sensitivity; a click or new keypress also wakes the screen. |
 
 ---
 

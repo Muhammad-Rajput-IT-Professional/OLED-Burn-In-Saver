@@ -37,7 +37,7 @@ namespace OLEDSaver
         private static extern bool IsIconic(IntPtr hWnd);
 
         [DllImport("user32.dll")]
-        private static extern bool ShowWindow(IntPtr hWnd, int command);
+        private static extern bool ShowWindowAsync(IntPtr hWnd, int command);
 
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -61,6 +61,8 @@ namespace OLEDSaver
         private Timer _wakeWatchTimer;
         private Point _blankedCursorPos;
         private int _sensitivityPixels = 10;
+        private long _mouseDeltaX;
+        private long _mouseDeltaY;
         private bool _isCursorHidden = false;
         private bool _isHardwarePowerOff = false;
         private IntPtr _hostHwnd = IntPtr.Zero;
@@ -70,6 +72,7 @@ namespace OLEDSaver
 
         public bool IsBlackoutActive { get; private set; }
         public bool IsHardwarePowerOff { get { return _isHardwarePowerOff; } }
+        public bool UseRawMouseInput { get; set; }
 
         public event EventHandler BlackoutStarted;
         public event EventHandler BlackoutEnded;
@@ -89,6 +92,7 @@ namespace OLEDSaver
                 if (IsBlackoutActive) return;
                 IsBlackoutActive = true;
                 _sensitivityPixels = Math.Max(4, sensitivityPixels);
+                _mouseDeltaX = _mouseDeltaY = 0;
                 _blackoutStartTick = Environment.TickCount;
                 _blankedCursorPos = Cursor.Position;
                 _isHardwarePowerOff = (screenAction == "HardwarePowerOff");
@@ -129,7 +133,7 @@ namespace OLEDSaver
                         };
                         foreach (Rectangle panel in panels)
                         {
-                            BlackoutForm form = new BlackoutForm(panel, _sensitivityPixels, RequestWakeUp);
+                            BlackoutForm form = new BlackoutForm(panel, RequestWakeUp);
                             _activeForms.Add(form);
                             form.Show();
                         }
@@ -185,7 +189,7 @@ namespace OLEDSaver
                     _minimizedFullscreenWindow = IntPtr.Zero;
                     if (IsIconic(fullscreenWindow))
                     {
-                        ShowWindow(fullscreenWindow, SW_RESTORE);
+                        ShowWindowAsync(fullscreenWindow, SW_RESTORE);
                         SetForegroundWindow(fullscreenWindow);
                     }
                 }
@@ -216,6 +220,28 @@ namespace OLEDSaver
             }
         }
 
+        public void HandleMouseActivity(MouseActivityEventArgs e)
+        {
+            if (!IsBlackoutActive) return;
+            if (unchecked((uint)Environment.TickCount - (uint)_blackoutStartTick) < GRACE_PERIOD_MS) return;
+            _mouseDeltaX += e.DeltaX;
+            _mouseDeltaY += e.DeltaY;
+            if (e.ButtonOrWheel || Math.Abs(_mouseDeltaX) >= _sensitivityPixels ||
+                Math.Abs(_mouseDeltaY) >= _sensitivityPixels)
+            {
+                RequestWakeUp();
+            }
+        }
+
+        public void HandleKeyboardActivity()
+        {
+            if (IsBlackoutActive &&
+                unchecked((uint)Environment.TickCount - (uint)_blackoutStartTick) >= 300)
+            {
+                RequestWakeUp();
+            }
+        }
+
         private void MinimizeFullscreenWindow(List<Rectangle> targetScreenBounds)
         {
             IntPtr foreground = GetForegroundWindow();
@@ -229,7 +255,7 @@ namespace OLEDSaver
             // Release exclusive fullscreen without making a black panel itself
             // fullscreen, which would suppress notification sounds.
             _minimizedFullscreenWindow = foreground;
-            ShowWindow(foreground, SW_MINIMIZE);
+            ShowWindowAsync(foreground, SW_MINIMIZE);
         }
 
         internal static bool CoversSelectedDisplay(Rectangle windowBounds, List<Rectangle> targetScreenBounds)
@@ -270,6 +296,7 @@ namespace OLEDSaver
             }
             else
             {
+                if (UseRawMouseInput) return;
                 // In pure overlay mode, check if the mouse moved more than sensitivity threshold
                 Point cur = Cursor.Position;
                 int dx = Math.Abs(cur.X - _blankedCursorPos.X);

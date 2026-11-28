@@ -17,17 +17,14 @@ namespace OLEDSaver
         private const uint SWP_SHOWWINDOW = 0x0040;
         private const uint SWP_NOACTIVATE = 0x0010;
 
-        private Point _initialCursorPos;
-        private int _sensitivity;
         private Action _onWakeRequested;
         private bool _isClosing = false;
         private long _showTick = 0;
         private Rectangle _targetBounds;
 
-        public BlackoutForm(Rectangle bounds, int sensitivityPixels, Action onWakeRequested)
+        public BlackoutForm(Rectangle bounds, Action onWakeRequested)
         {
             _targetBounds = bounds;
-            _sensitivity = Math.Max(2, sensitivityPixels);
             _onWakeRequested = onWakeRequested;
             _showTick = Environment.TickCount;
 
@@ -41,7 +38,6 @@ namespace OLEDSaver
 
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque, true);
 
-            this.MouseMove += BlackoutForm_MouseMove;
             this.MouseDown += BlackoutForm_MouseDown;
             this.KeyDown += BlackoutForm_KeyDown;
         }
@@ -65,7 +61,6 @@ namespace OLEDSaver
         {
             base.OnShown(e);
             _showTick = Environment.TickCount;
-            _initialCursorPos = Cursor.Position;
 
             // Keep the user's foreground app active.
             try
@@ -82,27 +77,6 @@ namespace OLEDSaver
             using (SolidBrush b = new SolidBrush(Color.Black))
             {
                 pevent.Graphics.FillRectangle(b, this.ClientRectangle);
-            }
-        }
-
-        private void BlackoutForm_MouseMove(object sender, MouseEventArgs e)
-        {
-            if (_isClosing) return;
-
-            // Grace period: ignore synthetic mouse move messages during window opening
-            if (Environment.TickCount - _showTick < 1200)
-            {
-                _initialCursorPos = Cursor.Position;
-                return;
-            }
-
-            Point current = Cursor.Position;
-            int dx = Math.Abs(current.X - _initialCursorPos.X);
-            int dy = Math.Abs(current.Y - _initialCursorPos.Y);
-
-            if (dx >= _sensitivity || dy >= _sensitivity)
-            {
-                TriggerWake();
             }
         }
 
