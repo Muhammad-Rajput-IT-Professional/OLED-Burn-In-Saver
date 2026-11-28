@@ -9,20 +9,10 @@ namespace OLEDSaver
     public class BlackoutManager : IDisposable
     {
         [StructLayout(LayoutKind.Sequential)]
-        private struct LASTINPUTINFO
-        {
-            public uint cbSize;
-            public uint dwTime;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
         private struct RECT
         {
             public int Left, Top, Right, Bottom;
         }
-
-        [DllImport("user32.dll")]
-        private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
@@ -46,6 +36,9 @@ namespace OLEDSaver
         private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
         private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
 
         private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
@@ -58,8 +51,8 @@ namespace OLEDSaver
 
         private List<BlackoutForm> _activeForms = new List<BlackoutForm>();
         private IntPtr _minimizedFullscreenWindow = IntPtr.Zero;
-        private Timer _wakeWatchTimer;
-        private Point _blankedCursorPos;
+        internal const int WM_WAKE_BLACKOUT = 0x8001;
+        private BlackoutWakeGuard _wakeGuard;
         private int _sensitivityPixels = 10;
         private long _mouseDeltaX;
         private long _mouseDeltaY;
@@ -80,9 +73,14 @@ namespace OLEDSaver
         public BlackoutManager(IntPtr hostHwnd)
         {
             _hostHwnd = hostHwnd;
-            _wakeWatchTimer = new Timer();
-            _wakeWatchTimer.Interval = 75;
-            _wakeWatchTimer.Tick += WakeWatchTimer_Tick;
+            _wakeGuard = new BlackoutWakeGuard(
+                () => PostMessage(_hostHwnd, WM_WAKE_BLACKOUT, IntPtr.Zero, IntPtr.Zero),
+                () => System.Diagnostics.Process.GetCurrentProcess().Kill());
+        }
+
+        public void UpdateHostWindow(IntPtr hostHwnd)
+        {
+            _hostHwnd = hostHwnd;
         }
 
         public void StartAction(string screenAction, List<Rectangle> targetScreenBounds, int sensitivityPixels)
@@ -94,8 +92,8 @@ namespace OLEDSaver
                 _sensitivityPixels = Math.Max(4, sensitivityPixels);
                 _mouseDeltaX = _mouseDeltaY = 0;
                 _blackoutStartTick = Environment.TickCount;
-                _blankedCursorPos = Cursor.Position;
                 _isHardwarePowerOff = (screenAction == "HardwarePowerOff");
+                _wakeGuard.Start(_sensitivityPixels, !_isHardwarePowerOff, UseRawMouseInput);
 
                 if (_isHardwarePowerOff)
                 {
@@ -146,8 +144,6 @@ namespace OLEDSaver
                     }
                 }
 
-                _wakeWatchTimer.Start();
-
                 if (BlackoutStarted != null)
                 {
                     BlackoutStarted(this, EventArgs.Empty);
@@ -160,8 +156,6 @@ namespace OLEDSaver
             lock (_lock)
             {
                 if (!IsBlackoutActive) return;
-
-                _wakeWatchTimer.Stop();
 
                 // Close all blackout forms
                 foreach (BlackoutForm form in _activeForms)
@@ -182,6 +176,9 @@ namespace OLEDSaver
                     Cursor.Show();
                     _isCursorHidden = false;
                 }
+
+                _wakeGuard.Stop();
+                IsBlackoutActive = false;
 
                 if (_minimizedFullscreenWindow != IntPtr.Zero)
                 {
@@ -211,8 +208,6 @@ namespace OLEDSaver
                     _isHardwarePowerOff = false;
                 }
 
-                IsBlackoutActive = false;
-
                 if (BlackoutEnded != null)
                 {
                     BlackoutEnded(this, EventArgs.Empty);
@@ -222,6 +217,7 @@ namespace OLEDSaver
 
         public void HandleMouseActivity(MouseActivityEventArgs e)
         {
+            _wakeGuard.NoteRawInput();
             if (!IsBlackoutActive) return;
             if (unchecked((uint)Environment.TickCount - (uint)_blackoutStartTick) < GRACE_PERIOD_MS) return;
             _mouseDeltaX += e.DeltaX;
@@ -235,6 +231,7 @@ namespace OLEDSaver
 
         public void HandleKeyboardActivity()
         {
+            _wakeGuard.NoteRawInput();
             if (IsBlackoutActive &&
                 unchecked((uint)Environment.TickCount - (uint)_blackoutStartTick) >= 300)
             {
@@ -267,57 +264,10 @@ namespace OLEDSaver
             return false;
         }
 
-        private void WakeWatchTimer_Tick(object sender, EventArgs e)
-        {
-            if (!IsBlackoutActive) return;
-
-            long elapsed = Environment.TickCount - _blackoutStartTick;
-            if (elapsed < GRACE_PERIOD_MS)
-            {
-                return;
-            }
-
-            if (_isHardwarePowerOff)
-            {
-                // In hardware standby mode, displays disconnect and cursor coordinates jump.
-                // Therefore, we MUST NOT compare Cursor.Position coordinates!
-                // Instead, query GetLastInputInfo which strictly tracks true physical keyboard/mouse events.
-                LASTINPUTINFO lii = new LASTINPUTINFO();
-                lii.cbSize = (uint)Marshal.SizeOf(lii);
-                if (GetLastInputInfo(ref lii))
-                {
-                    long lastInputTick = (long)lii.dwTime;
-                    // If physical human input occurred after the sleep command and grace period:
-                    if (lastInputTick > _blackoutStartTick + 1200)
-                    {
-                        RequestWakeUp();
-                    }
-                }
-            }
-            else
-            {
-                if (UseRawMouseInput) return;
-                // In pure overlay mode, check if the mouse moved more than sensitivity threshold
-                Point cur = Cursor.Position;
-                int dx = Math.Abs(cur.X - _blankedCursorPos.X);
-                int dy = Math.Abs(cur.Y - _blankedCursorPos.Y);
-
-                if (dx >= _sensitivityPixels || dy >= _sensitivityPixels)
-                {
-                    RequestWakeUp();
-                }
-            }
-        }
-
         public void Dispose()
         {
             RequestWakeUp();
-            if (_wakeWatchTimer != null)
-            {
-                _wakeWatchTimer.Stop();
-                _wakeWatchTimer.Dispose();
-                _wakeWatchTimer = null;
-            }
+            _wakeGuard.Dispose();
         }
     }
 }

@@ -53,8 +53,14 @@ internal static class SettingsTests
     }
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--test-blocked-wake")
+        {
+            WakeGuardTests.RunBlockedUiChild();
+            return;
+        }
+
         string root = Path.Combine(Path.GetTempPath(), "OLEDSaver-Tests-" + Guid.NewGuid().ToString("N"));
         OLEDSaver.Environment.Root = root;
         try
@@ -118,6 +124,7 @@ internal static class SettingsTests
             Console.WriteLine("PASS: local storage, migration, PC isolation, preference round-trips, checkbox restoration.");
             FullscreenTests.Run();
             InputTests.Run();
+            WakeGuardTests.Run();
         }
         finally
         {

@@ -1026,6 +1026,12 @@ namespace OLEDSaver
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == BlackoutManager.WM_WAKE_BLACKOUT)
+            {
+                if (_blackoutManager != null) _blackoutManager.RequestWakeUp();
+                return;
+            }
+
             if (Program.WM_SHOWME != 0 && (uint)m.Msg == Program.WM_SHOWME)
             {
                 RestoreFromTray();
@@ -1052,6 +1058,7 @@ namespace OLEDSaver
         {
             base.OnHandleCreated(e);
             if (_inputWatcher != null) _inputWatcher.RegisterInput(this.Handle);
+            if (_blackoutManager != null) _blackoutManager.UpdateHostWindow(this.Handle);
             if (_settings != null) UpdateHotkey();
         }
 

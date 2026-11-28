@@ -26,7 +26,7 @@ When standard Windows power management puts monitors to sleep:
 ---
 
 ## 🔒 100% Privacy (Zero Key Logging)
-Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely to measure idle duration. Key codes, letters, and typed characters are **never** inspected, captured, or logged to disk or memory.
+Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely to measure idle duration. A separate recovery watchdog checks only the fixed Escape key's pressed state. Typed text and keystroke history are **never** captured or logged.
 
 ---
 
@@ -54,6 +54,7 @@ Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely
 | **Media Playback Detection** | Pauses the countdown after 5 seconds of sustained audible playback from supported browsers and media players. Brief notification sounds and silent audio sessions do not reset the timer; short silent gaps during confirmed playback are tolerated for up to 2 seconds. |
 | **Fullscreen Games** | Game audio and fullscreen mode do not pause the inactivity timer. In Overlay mode, a foreground fullscreen app covering a selected display is temporarily minimized at blackout so it cannot hide the black panels or retain exclusive fullscreen; it is restored on wake. Video/media and configured Teams pauses still take priority. |
 | **Captured Mouse Support** | Background raw mouse and keyboard input drive inactivity and wake detection even when a game captures or recenters the cursor. Mouse movement uses the configured sensitivity; a click or new keypress also wakes the screen. |
+| **Blackout Recovery** | Independent Windows input polling remains available if raw events stop. **Escape** requests wake even if normal input delivery fails. If the saver cannot process a wake request within 2 seconds, a background watchdog exits the saver to remove its black windows rather than leave the desktop covered. |
 
 ---
 
@@ -67,7 +68,8 @@ build.bat
 
 Run the regression tests in PowerShell (temporary files only; real settings and
 Windows startup entries are not changed; fullscreen detection is tested without
-opening windows or blanking the screen):
+showing windows or blanking the screen; a disposable child process verifies
+recovery from a deliberately blocked UI thread):
 
 ```powershell
 .\Tests\Run-Tests.ps1
