@@ -32,7 +32,7 @@ Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely
 
 ## 🚀 Quick Start
 
-1. Double-click [**`OLEDSaver.exe`**](file:///C:/Users/mrajput/OneDrive/Vibe%20Coded%20Apps/OLED%20Burn-In%20Saver/OLEDSaver.exe) to launch.
+1. Download [**`OLEDSaver.exe`** from the latest release](https://github.com/Muhammad-Rajput-IT-Professional/OLED-Burn-In-Saver/releases/latest/download/OLEDSaver.exe) and double-click to launch. Only the EXE is needed.
 2. Choose your timeout (e.g., **5 minutes** or use preset buttons: 1m, 2m, 5m, 10m, 15m, 30m).
 3. Choose your **Idle Action Mode** (Pure Blackout Overlay or Hardware Screen Power Off).
 4. Click **`⏻ Blackout Now`** / **`⏻ Turn Off Now`** or press **`Ctrl + Alt + B`** to test immediately!
@@ -55,8 +55,23 @@ Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely
 | **Fullscreen Games** | Game audio and fullscreen mode do not pause the inactivity timer. In Overlay mode, a foreground fullscreen app covering a selected display is temporarily minimized at blackout so it cannot hide the black panels or retain exclusive fullscreen; it is restored on wake. Video/media and configured Teams pauses still take priority. |
 | **Captured Mouse Support** | Background raw mouse and keyboard input drive inactivity and wake detection even when a game captures or recenters the cursor. Mouse movement uses the configured sensitivity; a click or new keypress also wakes the screen. |
 | **Controller Activity** | Automatically monitors up to four Xbox/XInput-compatible controllers in both idle modes. Buttons, triggers and sticks outside standard deadzones reset inactivity and wake blackout. Held controls count as activity; simply connecting a controller, neutral state updates and minor stick drift do not pause the timer. Supports automatic connection/disconnection without restarting. |
+| **Update Check** | The GUI shows the installed version and checks the latest stable GitHub release on demand. When newer, **Download Update** opens the official EXE download in your browser. The app does not download, run, or replace executables itself. |
 | **Dock / Resolution Changes** | Overlay panels track current physical monitor bounds, including the switch from a lower-resolution fullscreen game back to the desktop. Cursor-coordinate jumps alone do not dismiss blackout; absolute pointing devices keep separate position histories that reset on display changes. |
 | **Blackout Recovery** | Independent Windows input polling remains available if raw events stop. **Escape** requests wake even if normal input delivery fails. If the saver cannot process a wake request within 2 seconds, a background watchdog exits the saver to remove its black windows rather than leave the desktop covered. |
+
+---
+
+## Updating
+
+Open the app and scroll to **App Updates**, then click **Check for Updates**.
+If a newer release is available, click **Download Update**. After downloading,
+choose **Exit OLED Saver** from the tray menu, replace the EXE in its existing
+location, and reopen it. Each PC keeps its existing settings and startup path.
+Checks compare published release versions, not unreleased commits on `main`.
+
+For future releases, increment `AssemblyVersion` and `AssemblyFileVersion` in
+`AssemblyInfo.cs`, rebuild, and publish a matching `vMAJOR.MINOR.PATCH` GitHub
+release with an asset named `OLEDSaver.exe`.
 
 ---
 
@@ -75,6 +90,13 @@ recovery from a deliberately blocked UI thread):
 
 ```powershell
 .\Tests\Run-Tests.ps1
+```
+
+Run only the release-version/download-link tests (no settings fixtures or
+screen/input monitoring):
+
+```powershell
+.\Tests\Run-Tests.ps1 -Suite Updates
 ```
 
 ---

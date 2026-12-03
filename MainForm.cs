@@ -36,6 +36,11 @@ namespace OLEDSaver
         private bool _wasVisibleBeforeBlackout = false;
         private bool _initialMinimized = false;
         private long _lastWakeTick = 0;
+        private bool _updateBusy;
+        private UpdateRelease _availableUpdate;
+        private Button _btnCheckUpdates;
+        private Button _btnDownloadUpdate;
+        private Label _lblUpdateStatus;
 
         // UI Components
         private NotifyIcon _trayIcon;
@@ -591,6 +596,37 @@ namespace OLEDSaver
             cardOptions.Height = _cmbSensitivity.Bottom + 18;
             yOffset = cardOptions.Bottom + 24;
 
+            Panel cardUpdates = CreateCard(contentPanel, ref yOffset, 130);
+            Label lblVersion = new Label();
+            lblVersion.Text = "APP UPDATES - Installed v" + UpdateService.VersionText;
+            lblVersion.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            lblVersion.ForeColor = ColTextSecondary;
+            lblVersion.Location = new Point(24, 16);
+            lblVersion.AutoSize = true;
+            cardUpdates.Controls.Add(lblVersion);
+
+            _btnCheckUpdates = CreateStyledButton("Check for Updates", ColAccent, Color.Black, true);
+            _btnCheckUpdates.Location = new Point(24, lblVersion.Bottom + 14);
+            _btnCheckUpdates.Size = new Size(190, 34);
+            _btnCheckUpdates.Click += CheckUpdates_Click;
+            cardUpdates.Controls.Add(_btnCheckUpdates);
+
+            _btnDownloadUpdate = CreateStyledButton("Download Update", ColButtonDark, ColTextPrimary, false);
+            _btnDownloadUpdate.Location = new Point(_btnCheckUpdates.Right + 12, _btnCheckUpdates.Top);
+            _btnDownloadUpdate.Size = new Size(170, 34);
+            _btnDownloadUpdate.Enabled = false;
+            _btnDownloadUpdate.Click += DownloadUpdate_Click;
+            cardUpdates.Controls.Add(_btnDownloadUpdate);
+
+            _lblUpdateStatus = new Label();
+            _lblUpdateStatus.Text = "Checks GitHub releases. Downloads open in your browser; replace the EXE manually.";
+            _lblUpdateStatus.Location = new Point(24, _btnCheckUpdates.Bottom + 10);
+            _lblUpdateStatus.Size = new Size(cardUpdates.Width - 48, 34);
+            _lblUpdateStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _lblUpdateStatus.ForeColor = ColTextSecondary;
+            cardUpdates.Controls.Add(_lblUpdateStatus);
+            cardUpdates.Height = _lblUpdateStatus.Bottom + 16;
+
             // Form Event Handlers
             this.FormClosing += MainForm_FormClosing;
             this.Resize += MainForm_Resize;
@@ -613,6 +649,60 @@ namespace OLEDSaver
             parent.Controls.Add(card);
             yOffset += height;
             return card;
+        }
+
+        private async void CheckUpdates_Click(object sender, EventArgs e)
+        {
+            if (_updateBusy) return;
+            _updateBusy = true;
+            _btnCheckUpdates.Enabled = false;
+            _btnDownloadUpdate.Enabled = false;
+            _availableUpdate = null;
+            try
+            {
+                _lblUpdateStatus.Text = "Checking GitHub releases...";
+                _availableUpdate = await UpdateService.CheckAsync();
+                if (IsDisposed) return;
+                _lblUpdateStatus.Text = _availableUpdate == null
+                    ? "You're up to date (v" + UpdateService.VersionText + ")."
+                    : "v" + _availableUpdate.Version.ToString(3) + " is available. Download it, then replace the EXE manually.";
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed)
+                {
+                    _lblUpdateStatus.Text = "Could not check for updates. Please try again later.";
+                    MessageBox.Show(this, ex.Message, "OLED Saver Update", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+            finally
+            {
+                if (!IsDisposed)
+                {
+                    _updateBusy = false;
+                    _inputWatcher.ResetTimer();
+                    _btnCheckUpdates.Enabled = true;
+                    _btnDownloadUpdate.Enabled = _availableUpdate != null;
+                }
+            }
+        }
+
+        private void DownloadUpdate_Click(object sender, EventArgs e)
+        {
+            if (_availableUpdate == null || _updateBusy) return;
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_availableUpdate.DownloadUrl)
+                {
+                    UseShellExecute = true
+                });
+                _lblUpdateStatus.Text = "Download opened. Exit OLED Saver, replace its EXE, then reopen. Settings are kept.";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message + "\r\n\r\nDownloads: " + UpdateService.ReleasesUrl,
+                    "OLED Saver Update", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private Button CreateStyledButton(string text, Color bg, Color fg, bool isAccent)
@@ -1091,6 +1181,14 @@ namespace OLEDSaver
 
         private void UIUpdateTimer_Tick(object sender, EventArgs e)
         {
+            if (_updateBusy)
+            {
+                _inputWatcher.ResetTimer();
+                _lblCountdown.Text = "WAIT";
+                _lblIdleDetails.Text = "Checking for updates. Idle protection resumes when finished.";
+                return;
+            }
+
             int controllers = _controllerWatcher.ConnectedCount;
             _lblControllerStatus.Text = controllers == 0
                 ? "Controller: no Xbox-compatible gamepad connected"
@@ -1216,6 +1314,7 @@ namespace OLEDSaver
 
         public void TriggerBlackoutNow()
         {
+            if (_updateBusy) return;
             if (_blackoutManager.IsBlackoutActive) return;
 
             // Never re-trigger within 3 seconds of waking up

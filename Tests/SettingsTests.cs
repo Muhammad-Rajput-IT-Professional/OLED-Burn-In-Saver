@@ -65,6 +65,7 @@ internal static class SettingsTests
         OLEDSaver.Environment.Root = root;
         try
         {
+            UpdateTests.Run();
             string local = Config(System.Environment.SpecialFolder.LocalApplicationData);
             string roaming = Config(System.Environment.SpecialFolder.ApplicationData);
             AppSettings defaults = AppSettings.Load();
@@ -126,6 +127,7 @@ internal static class SettingsTests
             InputTests.Run();
             WakeGuardTests.Run();
             ControllerTests.Run();
+            Console.WriteLine("ALL TESTS PASSED");
         }
         finally
         {
