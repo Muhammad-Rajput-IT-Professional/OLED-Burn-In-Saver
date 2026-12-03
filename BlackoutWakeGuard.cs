@@ -83,10 +83,20 @@ namespace OLEDSaver
         private void Poll(object state)
         {
             Check(unchecked((uint)Environment.TickCount), ReadInputTick(),
-                (GetAsyncKeyState(0x1B) & 0x8000) != 0, ControllerActive != null && ControllerActive());
+                (GetAsyncKeyState(0x1B) & 0x8000) != 0, ControllerActive != null && ControllerActive(), null);
         }
 
-        internal void Check(uint now, uint inputTick, bool escapeDown, bool controllerActive = false)
+        private static bool IsInputPressed()
+        {
+            for (int key = 1; key < 255; key++)
+            {
+                if ((GetAsyncKeyState(key) & 0x8000) != 0) return true;
+            }
+            return false;
+        }
+
+        internal void Check(uint now, uint inputTick, bool escapeDown, bool controllerActive = false,
+            bool? inputPressed = false)
         {
             lock (_sync)
             {
@@ -107,24 +117,34 @@ namespace OLEDSaver
                     return;
                 }
 
-                bool settling = unchecked(now - _startTick) < 1500;
+                uint elapsed = unchecked(now - _startTick);
+                uint inputAge = unchecked(now - inputTick);
+                uint baseline = _inputTick;
+                bool settling = elapsed < 1500;
                 bool rawInputArriving = _expectRawInput && unchecked(now - _rawInputTick) < 250;
                 bool inputChanged = inputTick != 0 &&
-                    unchecked(now - inputTick) < unchecked(now - _inputTick);
-                if (settling || rawInputArriving)
+                    inputAge < unchecked(now - baseline);
+                bool fallbackCandidate = !settling && !rawInputArriving && inputChanged &&
+                    inputAge < elapsed;
+                bool confirmedInput = fallbackCandidate && (inputPressed ?? IsInputPressed());
+                _inputTick = inputTick;
+                if (!settling && !rawInputArriving && inputTick != baseline && !confirmedInput)
                 {
-                    _inputTick = inputTick;
+                    DiagnosticLog.Write("watchdog.input-ignored",
+                        "reason=" + (fallbackCandidate ? "no-pressed-input" : "stale-timestamp") +
+                        " nowTick=" + now + " inputTick=" + inputTick + " inputAgeMs=" + inputAge +
+                        " elapsedMs=" + elapsed);
                 }
 
                 // Dock/DPI changes and game cursor warps can change coordinates without input.
-                // Never use cursor position alone as evidence that the user wants to wake.
+                // Neither cursor position nor Windows input timestamps alone prove user activity.
                 if (escapeDown || (!settling && controllerActive) ||
-                    (!settling && !rawInputArriving && inputChanged))
+                    confirmedInput)
                 {
                     DiagnosticLog.Write("watchdog.wake", "source=" +
-                        (escapeDown ? "escape" : controllerActive ? "controller" : "windows-last-input") +
-                        " elapsedMs=" + unchecked(now - _startTick) +
-                        " inputTick=" + inputTick + " baselineTick=" + _inputTick +
+                        (escapeDown ? "escape" : controllerActive ? "controller" : "confirmed-windows-input") +
+                        " elapsedMs=" + elapsed + " nowTick=" + now + " inputAgeMs=" + inputAge +
+                        " inputTick=" + inputTick + " baselineTick=" + baseline +
                         " rawAgeMs=" + unchecked(now - _rawInputTick) + " expectRaw=" + _expectRawInput);
                     _wakeRequested = true;
                     _requestTick = now;

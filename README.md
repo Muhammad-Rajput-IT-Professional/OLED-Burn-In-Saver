@@ -26,7 +26,7 @@ When standard Windows power management puts monitors to sleep:
 ---
 
 ## 🔒 100% Privacy (Zero Key Logging)
-Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely to measure idle duration. A separate recovery watchdog checks only the fixed Escape key's pressed state. Typed text and keystroke history are **never** captured or logged.
+Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely to measure idle duration. A separate recovery watchdog checks Escape and, when fresh Windows input needs confirmation, whether a keyboard key or mouse button is currently pressed. Typed text, individual key codes, and keystroke history are **never** captured or logged.
 
 ---
 
@@ -57,7 +57,7 @@ Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely
 | **Controller Activity** | Automatically monitors up to four Xbox/XInput-compatible controllers in both idle modes. Buttons, triggers and sticks outside standard deadzones reset inactivity and wake blackout. Held controls count as activity; simply connecting a controller, neutral state updates and minor stick drift do not pause the timer. Supports automatic connection/disconnection without restarting. |
 | **Update Check** | The GUI shows the installed version and checks the latest stable GitHub release on demand. When newer, **Download Update** opens the official EXE download in your browser. The app does not download, run, or replace executables itself. |
 | **Dock / Resolution Changes** | Overlay panels track current physical monitor bounds, including the switch from a lower-resolution fullscreen game back to the desktop. Cursor-coordinate jumps alone do not dismiss blackout; absolute pointing devices keep separate position histories that reset on display changes. |
-| **Blackout Recovery** | Independent Windows input polling remains available if raw events stop. **Escape** requests wake even if normal input delivery fails. If the saver cannot process a wake request within 2 seconds, a background watchdog exits the saver to remove its black windows rather than leave the desktop covered. |
+| **Blackout Recovery** | If raw events stop, independent polling can wake on a fresh Windows input timestamp confirmed by a currently pressed key or mouse button. Timestamp-only dock reports and cursor jumps do not dismiss blackout. **Escape** requests wake even if normal input delivery fails. If the saver cannot process a wake request within 2 seconds, a background watchdog exits the saver to remove its black windows rather than leave the desktop covered. |
 
 ---
 
@@ -88,7 +88,7 @@ Escape, or the watchdog). They do not record typed text, key codes, window title
 device serial numbers, or usernames, and are never uploaded automatically.
 Files are stored under `%LOCALAPPDATA%\OLEDSaver\Diagnostics`, with at most two
 256 KiB log files retained. The export combines both, using UTC timestamps.
-This diagnostic build adds logging without changing wake detection.
+Diagnostics also record ignored Windows timestamp reports, helping distinguish dock-related updates from confirmed input.
 
 ---
 

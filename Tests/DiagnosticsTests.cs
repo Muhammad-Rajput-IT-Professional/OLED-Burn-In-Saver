@@ -49,7 +49,8 @@ internal static class DiagnosticsTests
             string exported = Path.Combine(root, "export.txt");
             DiagnosticLog.Export(exported);
             text = File.ReadAllText(exported);
-            Assert(text.Contains(new string('x', 100)) && text.Contains("watchdog.wake source=windows-last-input") &&
+            Assert(text.Contains(new string('x', 100)) && text.Contains("watchdog.wake source=confirmed-windows-input") &&
+                text.Contains("watchdog.input-ignored reason=no-pressed-input") && text.Contains("inputAgeMs=") &&
                 text.Contains("watchdog.wake source=escape") && text.Contains("watchdog.wake source=controller") &&
                 text.Contains("watchdog.exit") && text.Contains("source=raw-mouse-absolute") &&
                 text.Contains("source=raw-keyboard") && text.Contains("blackout.ended"),
@@ -88,7 +89,9 @@ internal static class DiagnosticsTests
         {
             guard.Begin(1000, 900, true);
             guard.Check(2600, 2600, false);
-            guard.Check(4600, 2600, false);
+            Assert(requests == 0, "Logging an ignored timestamp must not request wake.");
+            guard.Check(2700, 2700, false, false, true);
+            guard.Check(4700, 2700, false);
             guard.Begin(1000, 900, true);
             guard.Check(1100, 900, true);
             guard.Begin(1000, 900, true);
