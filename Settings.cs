@@ -19,6 +19,7 @@ namespace OLEDSaver
         public bool TeamsDetectionEnabled { get; set; }
         public List<string> TeamsPreventStatuses { get; set; }
         public bool MediaPlaybackDetectionEnabled { get; set; }
+        public bool DiagnosticsEnabled { get; set; }
 
         public AppSettings()
         {
@@ -77,6 +78,7 @@ namespace OLEDSaver
                 }
                 settings.TeamsDetectionEnabled = ParseBool(text, "TeamsDetectionEnabled", true);
                 settings.MediaPlaybackDetectionEnabled = ParseBool(text, "MediaPlaybackDetectionEnabled", true);
+                settings.DiagnosticsEnabled = ParseBool(text, "DiagnosticsEnabled", false);
                 List<string> parsedTeamsStatuses = ParseStringList(text, "TeamsPreventStatuses");
                 if (text.IndexOf("\"TeamsPreventStatuses\":") >= 0)
                 {
@@ -107,6 +109,7 @@ namespace OLEDSaver
                 sb.AppendFormat("  \"HotkeyEnabled\": {0},\n", HotkeyEnabled ? "true" : "false");
                 sb.AppendFormat("  \"TeamsDetectionEnabled\": {0},\n", TeamsDetectionEnabled ? "true" : "false");
                 sb.AppendFormat("  \"MediaPlaybackDetectionEnabled\": {0},\n", MediaPlaybackDetectionEnabled ? "true" : "false");
+                sb.AppendFormat("  \"DiagnosticsEnabled\": {0},\n", DiagnosticsEnabled ? "true" : "false");
                 sb.AppendLine("  \"TeamsPreventStatuses\": [");
                 for (int i = 0; i < TeamsPreventStatuses.Count; i++)
                 {

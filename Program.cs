@@ -55,6 +55,18 @@ namespace OLEDSaver
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            AppDomain.CurrentDomain.ProcessExit += (s, e) =>
+            {
+                DiagnosticLog.Write("process.exit", "");
+                DiagnosticLog.Flush();
+            };
+            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+            {
+                DiagnosticLog.Write("process.unhandled", "type=" + e.ExceptionObject.GetType().Name +
+                    " terminating=" + e.IsTerminating);
+                DiagnosticLog.Flush();
+            };
+
             Application.Run(new MainForm(startMinimized));
         }
     }

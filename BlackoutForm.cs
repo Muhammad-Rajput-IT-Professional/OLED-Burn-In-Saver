@@ -68,6 +68,7 @@ namespace OLEDSaver
 
         protected override void OnShown(EventArgs e)
         {
+            DiagnosticLog.Write("panel.shown", "bounds=" + _targetBounds);
             base.OnShown(e);
             _showTick = Environment.TickCount;
 
@@ -93,6 +94,7 @@ namespace OLEDSaver
         {
             if (m.Msg == 0x02E0) // WM_DPICHANGED: the manager owns exact physical panel bounds.
             {
+                DiagnosticLog.Write("panel.dpi-changed", "bounds=" + _targetBounds);
                 UpdatePanelBounds(_targetBounds);
                 return;
             }
@@ -120,24 +122,37 @@ namespace OLEDSaver
         private void BlackoutForm_MouseDown(object sender, MouseEventArgs e)
         {
             if (Environment.TickCount - _showTick < 300) return;
-            TriggerWake();
+            TriggerWake("mouse-click");
         }
 
         private void BlackoutForm_KeyDown(object sender, KeyEventArgs e)
         {
             if (Environment.TickCount - _showTick < 300) return;
-            TriggerWake();
+            TriggerWake("keyboard");
         }
 
-        private void TriggerWake()
+        private void TriggerWake(string source)
         {
             if (_isClosing) return;
             _isClosing = true;
+            DiagnosticLog.Write("panel.wake", "source=" + source);
 
             if (_onWakeRequested != null)
             {
                 _onWakeRequested();
             }
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            DiagnosticLog.Write("panel.visibility", "visible=" + Visible + " bounds=" + _targetBounds);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            DiagnosticLog.Write("panel.closed", "reason=" + e.CloseReason);
+            base.OnFormClosed(e);
         }
     }
 }

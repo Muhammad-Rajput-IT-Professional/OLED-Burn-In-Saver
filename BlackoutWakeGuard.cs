@@ -95,6 +95,7 @@ namespace OLEDSaver
                 {
                     if (unchecked(now - _requestTick) >= 2000)
                     {
+                        DiagnosticLog.Write("watchdog.exit", "wake not acknowledged within 2000ms");
                         _armed = false;
                         _timer.Change(Timeout.Infinite, Timeout.Infinite);
                         _emergencyExit();
@@ -120,6 +121,11 @@ namespace OLEDSaver
                 if (escapeDown || (!settling && controllerActive) ||
                     (!settling && !rawInputArriving && inputChanged))
                 {
+                    DiagnosticLog.Write("watchdog.wake", "source=" +
+                        (escapeDown ? "escape" : controllerActive ? "controller" : "windows-last-input") +
+                        " elapsedMs=" + unchecked(now - _startTick) +
+                        " inputTick=" + inputTick + " baselineTick=" + _inputTick +
+                        " rawAgeMs=" + unchecked(now - _rawInputTick) + " expectRaw=" + _expectRawInput);
                     _wakeRequested = true;
                     _requestTick = now;
                     // This callback only posts a message; it must not wait for the UI thread.

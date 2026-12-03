@@ -70,6 +70,7 @@ internal static class SettingsTests
             string roaming = Config(System.Environment.SpecialFolder.ApplicationData);
             AppSettings defaults = AppSettings.Load();
             Assert(defaults.TimeoutMinutes == 5 && defaults.SelectedDisplayIds == null, "First-run defaults changed.");
+            Assert(!defaults.DiagnosticsEnabled, "Diagnostics must be opt-in.");
             Assert(!Directory.Exists(root), "Loading defaults should not create files.");
 
             Directory.CreateDirectory(Path.GetDirectoryName(roaming));
@@ -88,6 +89,7 @@ internal static class SettingsTests
             migrated.MinimizeToTrayOnClose = false;
             migrated.TeamsDetectionEnabled = false;
             migrated.MediaPlaybackDetectionEnabled = false;
+            migrated.DiagnosticsEnabled = true;
             migrated.SelectedDisplayIds = new List<string> { @"\\.\DISPLAY2" };
             migrated.Save();
             AppSettings saved = AppSettings.Load();
@@ -100,6 +102,9 @@ internal static class SettingsTests
             Assert(saved.SelectedDisplayIds.Count == 1 && saved.SelectedDisplayIds[0] == @"\\.\DISPLAY2",
                 "Display IDs did not round-trip.");
             Assert(saved.TeamsPreventStatuses.Count == 0, "Empty Teams selection did not round-trip.");
+            Assert(saved.DiagnosticsEnabled, "Diagnostic logging preference did not persist.");
+            saved.DiagnosticsEnabled = false;
+            saved.Save();
             Assert(File.ReadAllText(roaming) == legacy, "Saving wrote to the roaming file.");
 
             File.WriteAllText(roaming, "{\"TimeoutMinutes\": 99}");
@@ -127,6 +132,7 @@ internal static class SettingsTests
             InputTests.Run();
             WakeGuardTests.Run();
             ControllerTests.Run();
+            DiagnosticsTests.Run();
             Console.WriteLine("ALL TESTS PASSED");
         }
         finally

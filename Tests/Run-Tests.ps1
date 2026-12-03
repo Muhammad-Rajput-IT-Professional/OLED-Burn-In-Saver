@@ -1,4 +1,4 @@
-param([ValidateSet('All', 'Updates')][string]$Suite = 'All')
+param([ValidateSet('All', 'Updates', 'Diagnostics')][string]$Suite = 'All')
 
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -6,6 +6,7 @@ $testExe = Join-Path ([System.IO.Path]::GetTempPath()) ("OLEDSaver-Tests-" + [gu
 $sources = @(Get-ChildItem (Join-Path $PSScriptRoot '..\*.cs') | ForEach-Object { $_.FullName })
 $tests = @(Get-ChildItem (Join-Path $PSScriptRoot '*.cs') | ForEach-Object { $_.FullName })
 $entry = 'SettingsTests'
+if ($Suite -eq 'Diagnostics') { $entry = 'DiagnosticsTests' }
 if ($Suite -eq 'Updates') {
     $sources = @((Join-Path $PSScriptRoot '..\AssemblyInfo.cs'), (Join-Path $PSScriptRoot '..\UpdateService.cs'))
     $tests = @((Join-Path $PSScriptRoot 'UpdateTests.cs'))

@@ -41,6 +41,7 @@ namespace OLEDSaver
         private Button _btnCheckUpdates;
         private Button _btnDownloadUpdate;
         private Label _lblUpdateStatus;
+        private CheckBox _chkDiagnostics;
 
         // UI Components
         private NotifyIcon _trayIcon;
@@ -100,6 +101,7 @@ namespace OLEDSaver
         public MainForm(bool startMinimized)
         {
             _settings = AppSettings.Load();
+            DiagnosticLog.SetEnabled(_settings.DiagnosticsEnabled);
 
             InitializeForm();
             InitializeTray();
@@ -107,6 +109,7 @@ namespace OLEDSaver
 
             LoadDisplays();
             ApplySettingsToUI();
+            LogDiagnosticContext();
 
             _uiUpdateTimer = new Timer();
             _uiUpdateTimer.Interval = 250;
@@ -627,9 +630,75 @@ namespace OLEDSaver
             cardUpdates.Controls.Add(_lblUpdateStatus);
             cardUpdates.Height = _lblUpdateStatus.Bottom + 16;
 
+            yOffset = cardUpdates.Bottom + 16;
+            Panel cardDiagnostics = CreateCard(contentPanel, ref yOffset, 145);
+            _chkDiagnostics = new CheckBox();
+            _chkDiagnostics.Text = "Enable diagnostic logging (for troubleshooting)";
+            _chkDiagnostics.Location = new Point(24, 16);
+            _chkDiagnostics.AutoSize = true;
+            _chkDiagnostics.Checked = _settings.DiagnosticsEnabled;
+            _chkDiagnostics.CheckedChanged += (s, e) =>
+            {
+                _settings.DiagnosticsEnabled = _chkDiagnostics.Checked;
+                _settings.Save();
+                DiagnosticLog.SetEnabled(_settings.DiagnosticsEnabled);
+                LogDiagnosticContext();
+            };
+            cardDiagnostics.Controls.Add(_chkDiagnostics);
+
+            Label lblDiagnostics = new Label();
+            lblDiagnostics.Text = "Local, size-limited logs: wake reasons and display events. No typed text, key codes, window titles, or automatic uploads.";
+            lblDiagnostics.Location = new Point(24, _chkDiagnostics.Bottom + 8);
+            lblDiagnostics.Size = new Size(cardDiagnostics.Width - 48, 34);
+            lblDiagnostics.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            lblDiagnostics.ForeColor = ColTextSecondary;
+            cardDiagnostics.Controls.Add(lblDiagnostics);
+
+            Button saveDiagnostics = CreateStyledButton("Save Diagnostic Log...", ColButtonDark, ColTextPrimary, false);
+            saveDiagnostics.Location = new Point(24, lblDiagnostics.Bottom + 10);
+            saveDiagnostics.Size = new Size(200, 34);
+            saveDiagnostics.Click += SaveDiagnosticLog_Click;
+            cardDiagnostics.Controls.Add(saveDiagnostics);
+            cardDiagnostics.Height = saveDiagnostics.Bottom + 16;
+
             // Form Event Handlers
             this.FormClosing += MainForm_FormClosing;
             this.Resize += MainForm_Resize;
+        }
+
+        private void LogDiagnosticContext()
+        {
+            if (!DiagnosticLog.Enabled) return;
+            DiagnosticLog.Write("session.settings", "timeoutMinutes=" + _settings.TimeoutMinutes +
+                " idleMode=" + _settings.IdleMode + " action=" + _settings.ScreenAction +
+                " sensitivity=" + _settings.WakeSensitivityPixels +
+                " controllers=" + (_controllerWatcher == null ? 0 : _controllerWatcher.ConnectedCount) +
+                " raw=" + (_inputWatcher != null && _inputWatcher.IsRawInputRegistered));
+            foreach (KeyValuePair<string, Rectangle> display in DisplayHelper.GetCurrentMonitorBounds())
+                DiagnosticLog.Write("session.display", "display=" + display.Key + " bounds=" + display.Value);
+        }
+
+        private void SaveDiagnosticLog_Click(object sender, EventArgs e)
+        {
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Save OLED Saver Diagnostic Log";
+                dialog.FileName = "OLEDSaver-diagnostics.txt";
+                dialog.Filter = "Text files (*.txt)|*.txt";
+                dialog.DefaultExt = "txt";
+                dialog.AddExtension = true;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    DiagnosticLog.Export(dialog.FileName);
+                    MessageBox.Show(this, "Diagnostic log saved. You can turn logging off and share the text file.",
+                        "OLED Saver Diagnostics", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, ex.Message, "OLED Saver Diagnostics", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
         }
 
         private Panel CreateCard(Panel parent, ref int yOffset, int height)
@@ -774,7 +843,8 @@ namespace OLEDSaver
             {
                 if (_blackoutManager != null && _blackoutManager.IsBlackoutActive)
                 {
-                    this.BeginInvoke((Action)(() => _blackoutManager.HandleKeyboardActivity()));
+                    string source = _inputWatcher.LastKeyboardSource;
+                    this.BeginInvoke((Action)(() => _blackoutManager.HandleKeyboardActivity(source)));
                 }
             };
 
@@ -1127,15 +1197,19 @@ namespace OLEDSaver
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x0219 || m.Msg == 0x0218) // WM_DEVICECHANGE / WM_POWERBROADCAST
+                DiagnosticLog.Write("windows.device-power", "message=" + m.Msg + " event=" + m.WParam.ToInt64());
             if (m.Msg == 0x007E) // WM_DISPLAYCHANGE
             {
+                DiagnosticLog.Write("windows.display-change", "bitsPerPixel=" + m.WParam.ToInt64() +
+                    " packedSize=" + m.LParam.ToInt64());
                 if (_inputWatcher != null) _inputWatcher.ResetMousePosition();
                 if (_blackoutManager != null) _blackoutManager.RefreshDisplayBounds();
             }
 
             if (m.Msg == BlackoutManager.WM_WAKE_BLACKOUT)
             {
-                if (_blackoutManager != null) _blackoutManager.RequestWakeUp();
+                if (_blackoutManager != null) _blackoutManager.RequestWakeUp("watchdog-message");
                 return;
             }
 
@@ -1148,9 +1222,9 @@ namespace OLEDSaver
             if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID)
             {
                 if (_blackoutManager != null && _blackoutManager.IsBlackoutActive)
-                    _blackoutManager.RequestWakeUp();
+                    _blackoutManager.RequestWakeUp("hotkey");
                 else
-                    TriggerBlackoutNow();
+                    TriggerBlackoutNow("hotkey");
             }
 
             if (_inputWatcher != null)
@@ -1287,7 +1361,7 @@ namespace OLEDSaver
 
             if (remaining.TotalMilliseconds <= 0)
             {
-                TriggerBlackoutNow();
+                TriggerBlackoutNow("idle-timeout");
                 return;
             }
 
@@ -1312,7 +1386,7 @@ namespace OLEDSaver
             _trayIcon.Text = trayText;
         }
 
-        public void TriggerBlackoutNow()
+        public void TriggerBlackoutNow(string source = "manual")
         {
             if (_updateBusy) return;
             if (_blackoutManager.IsBlackoutActive) return;
@@ -1332,6 +1406,8 @@ namespace OLEDSaver
                 if (display.IsSelected) targetDevices.Add(display.DeviceName);
             bool allDisplays = targetDevices.Count == 0 || targetDevices.Count == _displays.Count;
 
+            DiagnosticLog.Write("blackout.trigger", "source=" + source);
+            LogDiagnosticContext();
             _blackoutManager.UseRawMouseInput = _inputWatcher.IsRawInputRegistered;
             _blackoutManager.StartAction(_settings.ScreenAction, targetDevices, allDisplays, _settings.WakeSensitivityPixels);
         }
@@ -1424,6 +1500,7 @@ namespace OLEDSaver
 
         private void ExitApplication()
         {
+            DiagnosticLog.Write("app.exit", "source=tray");
             _settings.MinimizeToTrayOnClose = false;
             if (_isHotKeyRegistered)
             {

@@ -75,6 +75,23 @@ release with an asset named `OLEDSaver.exe`.
 
 ---
 
+## Troubleshooting unexpected wake-ups
+
+In the GUI, scroll below **App Updates** and tick **Enable diagnostic logging**.
+On the affected PC, let the timer reach zero and wait for the unwanted wake-up.
+Then click **Save Diagnostic Log...** and share the exported
+`OLEDSaver-diagnostics.txt` file. Turn logging off when finished.
+
+Logs record the app version/platform, display geometry/events, blackout lifecycle,
+and which path requested wake (raw mouse, keyboard, controller, Windows input,
+Escape, or the watchdog). They do not record typed text, key codes, window titles,
+device serial numbers, or usernames, and are never uploaded automatically.
+Files are stored under `%LOCALAPPDATA%\OLEDSaver\Diagnostics`, with at most two
+256 KiB log files retained. The export combines both, using UTC timestamps.
+This diagnostic build adds logging without changing wake detection.
+
+---
+
 ## 🛠️ Building from Source
 
 No external SDKs or runtime downloads required! Compiles natively with the built-in Windows C# compiler (`csc.exe`):

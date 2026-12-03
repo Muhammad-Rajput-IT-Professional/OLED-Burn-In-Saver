@@ -66,6 +66,7 @@ namespace OLEDSaver
         private bool _isHardwarePowerOff = false;
         private IntPtr _hostHwnd = IntPtr.Zero;
         private long _blackoutStartTick = 0;
+        private uint _lastDiagnosticTick;
         private const int GRACE_PERIOD_MS = 1500; // 1.5s grace period to ignore click settling and synthetic events
         private object _lock = new object();
 
@@ -84,7 +85,11 @@ namespace OLEDSaver
         {
             _hostHwnd = hostHwnd;
             _wakeGuard = new BlackoutWakeGuard(
-                () => PostMessage(_hostHwnd, WM_WAKE_BLACKOUT, IntPtr.Zero, IntPtr.Zero),
+                () =>
+                {
+                    if (!PostMessage(_hostHwnd, WM_WAKE_BLACKOUT, IntPtr.Zero, IntPtr.Zero))
+                        DiagnosticLog.Write("watchdog.post-failed", "");
+                },
                 () => System.Diagnostics.Process.GetCurrentProcess().Kill());
             _displayTimer = new Timer();
             _displayTimer.Interval = 250;
@@ -105,7 +110,11 @@ namespace OLEDSaver
                 _sensitivityPixels = Math.Max(4, sensitivityPixels);
                 _mouseDeltaX = _mouseDeltaY = 0;
                 _blackoutStartTick = Environment.TickCount;
+                _lastDiagnosticTick = unchecked((uint)Environment.TickCount);
                 _isHardwarePowerOff = (screenAction == "HardwarePowerOff");
+                DiagnosticLog.Write("blackout.start", "action=" + screenAction + " sensitivity=" +
+                    _sensitivityPixels + " raw=" + UseRawMouseInput + " allDisplays=" + allDisplays +
+                    " selectedCount=" + targetDevices.Count);
                 _wakeGuard.Start(UseRawMouseInput);
 
                 if (_isHardwarePowerOff)
@@ -153,9 +162,16 @@ namespace OLEDSaver
 
         public void RequestWakeUp()
         {
+            RequestWakeUp("unspecified");
+        }
+
+        public void RequestWakeUp(string reason)
+        {
             lock (_lock)
             {
                 if (!IsBlackoutActive) return;
+                DiagnosticLog.Write("blackout.wake", "source=" + reason + " elapsedMs=" +
+                    unchecked((uint)Environment.TickCount - (uint)_blackoutStartTick) + " panels=" + _activeForms.Count);
                 _displayTimer.Stop();
 
                 // Close all blackout forms
@@ -166,8 +182,9 @@ namespace OLEDSaver
                         form.Close();
                         form.Dispose();
                     }
-                    catch
+                    catch (Exception ex)
                     {
+                        DiagnosticLog.Write("panel.close-failed", "type=" + ex.GetType().Name);
                     }
                 }
                 _activeForms.Clear();
@@ -214,6 +231,7 @@ namespace OLEDSaver
                 {
                     BlackoutEnded(this, EventArgs.Empty);
                 }
+                DiagnosticLog.Write("blackout.ended", "");
             }
         }
 
@@ -227,7 +245,8 @@ namespace OLEDSaver
             if (e.ButtonOrWheel || Math.Abs(_mouseDeltaX) >= _sensitivityPixels ||
                 Math.Abs(_mouseDeltaY) >= _sensitivityPixels)
             {
-                RequestWakeUp();
+                RequestWakeUp(e.Source + " dx=" + _mouseDeltaX + " dy=" + _mouseDeltaY +
+                    " buttonOrWheel=" + e.ButtonOrWheel);
             }
         }
 
@@ -272,6 +291,16 @@ namespace OLEDSaver
 
         private void RefreshDisplayBoundsCore()
         {
+            uint now = unchecked((uint)Environment.TickCount);
+            if (DiagnosticLog.Enabled && unchecked(now - _lastDiagnosticTick) >= 5000)
+            {
+                _lastDiagnosticTick = now;
+                int visible = 0;
+                foreach (BlackoutForm panel in _activeForms)
+                    if (!panel.IsDisposed && panel.Visible) visible++;
+                DiagnosticLog.Write("blackout.heartbeat", "active=" + IsBlackoutActive +
+                    " panels=" + _activeForms.Count + " visible=" + visible);
+            }
             Dictionary<string, Rectangle> current = DisplayHelper.GetCurrentMonitorBounds();
             // A transient enumeration failure must not uncover existing black panels.
             if (current.Count == 0) return;
@@ -282,10 +311,11 @@ namespace OLEDSaver
                 BlackoutForm[] panels;
                 if (!_displayPanels.TryGetValue(display.Key, out panels))
                 {
+                    DiagnosticLog.Write("display.cover", "display=" + display.Key + " bounds=" + display.Value);
                     panels = new BlackoutForm[2];
                     for (int i = 0; i < panels.Length; i++)
                     {
-                        panels[i] = new BlackoutForm(bounds[i], RequestWakeUp);
+                        panels[i] = new BlackoutForm(bounds[i], () => RequestWakeUp("overlay-panel-input"));
                         _activeForms.Add(panels[i]);
                         panels[i].Show();
                     }
@@ -295,13 +325,19 @@ namespace OLEDSaver
                 {
                     for (int i = 0; i < panels.Length; i++)
                     {
-                        if (panels[i].Bounds != bounds[i]) panels[i].UpdatePanelBounds(bounds[i]);
+                        if (panels[i].Bounds != bounds[i])
+                        {
+                            DiagnosticLog.Write("display.resize", "display=" + display.Key + " from=" +
+                                panels[i].Bounds + " to=" + bounds[i]);
+                            panels[i].UpdatePanelBounds(bounds[i]);
+                        }
                     }
                 }
             }
             foreach (string device in new List<string>(_displayPanels.Keys))
             {
                 if (selected.ContainsKey(device)) continue;
+                DiagnosticLog.Write("display.removed", "display=" + device);
                 foreach (BlackoutForm form in _displayPanels[device])
                 {
                     _activeForms.Remove(form);
@@ -311,13 +347,13 @@ namespace OLEDSaver
             }
         }
 
-        public void HandleKeyboardActivity()
+        public void HandleKeyboardActivity(string source = "keyboard")
         {
             _wakeGuard.NoteRawInput();
             if (IsBlackoutActive &&
                 unchecked((uint)Environment.TickCount - (uint)_blackoutStartTick) >= 300)
             {
-                RequestWakeUp();
+                RequestWakeUp(source);
             }
         }
 
@@ -334,6 +370,7 @@ namespace OLEDSaver
             // Release exclusive fullscreen without making a black panel itself
             // fullscreen, which would suppress notification sounds.
             _minimizedFullscreenWindow = foreground;
+            DiagnosticLog.Write("fullscreen.minimize", "bounds=" + windowBounds);
             ShowWindowAsync(foreground, SW_MINIMIZE);
         }
 
@@ -348,7 +385,7 @@ namespace OLEDSaver
 
         public void Dispose()
         {
-            RequestWakeUp();
+            RequestWakeUp("shutdown");
             _displayTimer.Dispose();
             _wakeGuard.Dispose();
         }

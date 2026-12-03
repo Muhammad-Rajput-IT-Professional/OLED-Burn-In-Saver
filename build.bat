@@ -10,7 +10,7 @@ if not exist %CSC% (
     exit /b 1
 )
 
-%CSC% /target:winexe /out:OLEDSaver.exe /win32icon:app.ico /win32manifest:app.manifest /platform:anycpu /optimize+ /reference:System.Web.Extensions.dll AssemblyInfo.cs Program.cs MainForm.cs Settings.cs DisplayHelper.cs InputWatcher.cs ControllerWatcher.cs BlackoutForm.cs BlackoutManager.cs BlackoutWakeGuard.cs TeamsWatcher.cs MediaPlaybackWatcher.cs UpdateService.cs
+%CSC% /target:winexe /out:OLEDSaver.exe /win32icon:app.ico /win32manifest:app.manifest /platform:anycpu /optimize+ /reference:System.Web.Extensions.dll AssemblyInfo.cs Program.cs MainForm.cs Settings.cs DisplayHelper.cs InputWatcher.cs ControllerWatcher.cs BlackoutForm.cs BlackoutManager.cs BlackoutWakeGuard.cs TeamsWatcher.cs MediaPlaybackWatcher.cs UpdateService.cs DiagnosticLog.cs
 
 if %ERRORLEVEL% EQU 0 (
     echo.

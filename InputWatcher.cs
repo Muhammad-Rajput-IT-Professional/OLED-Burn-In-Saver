@@ -11,12 +11,14 @@ namespace OLEDSaver
         public int DeltaX { get; private set; }
         public int DeltaY { get; private set; }
         public bool ButtonOrWheel { get; private set; }
+        public string Source { get; private set; }
 
-        public MouseActivityEventArgs(int deltaX, int deltaY, bool buttonOrWheel)
+        public MouseActivityEventArgs(int deltaX, int deltaY, bool buttonOrWheel, string source = "mouse")
         {
             DeltaX = deltaX;
             DeltaY = deltaY;
             ButtonOrWheel = buttonOrWheel;
+            Source = source;
         }
     }
 
@@ -109,6 +111,7 @@ namespace OLEDSaver
         public event EventHandler KeyboardActivityDetected;
         public event EventHandler<MouseActivityEventArgs> MouseActivityDetected;
         public bool IsRawInputRegistered { get { return _rawInputRegistered; } }
+        public string LastKeyboardSource { get; private set; }
 
         public InputWatcher(IntPtr windowHandle)
         {
@@ -141,6 +144,7 @@ namespace OLEDSaver
                 rid[0].dwFlags = rid[1].dwFlags = RIDEV_INPUTSINK;
                 rid[0].hwndTarget = rid[1].hwndTarget = windowHandle;
                 _rawInputRegistered = RegisterRawInputDevices(rid, 2, (uint)Marshal.SizeOf(typeof(RAWINPUTDEVICE)));
+                DiagnosticLog.Write("input.registration", "raw=" + _rawInputRegistered);
             }
             catch
             {
@@ -152,7 +156,7 @@ namespace OLEDSaver
             if (nCode >= 0 && (wParam.ToInt32() == WM_KEYDOWN || wParam.ToInt32() == WM_SYSKEYDOWN) &&
                 (Marshal.ReadInt32(lParam, 8) & 0x12) == 0)
             {
-                NotifyKeyboardActivity();
+                NotifyKeyboardActivity("keyboard-hook");
             }
             return CallNextHookEx(_hookId, nCode, wParam, lParam);
         }
@@ -186,7 +190,7 @@ namespace OLEDSaver
             if (header.Type == 1 && size >= headerSize + 16)
             {
                 // RI_KEY_BREAK is a release, including the blackout hotkey settling.
-                if ((Marshal.ReadInt16(body, 2) & 1) == 0) NotifyKeyboardActivity();
+                if ((Marshal.ReadInt16(body, 2) & 1) == 0) NotifyKeyboardActivity("raw-keyboard");
             }
             else if (header.Type == 0 && size >= headerSize + 24)
             {
@@ -210,7 +214,8 @@ namespace OLEDSaver
                     dx = current.X - previous.X;
                     dy = current.Y - previous.Y;
                 }
-                NotifyMouseActivity(dx, dy, (mouse.ButtonFlags & 0x0D55) != 0);
+                NotifyMouseActivity(dx, dy, (mouse.ButtonFlags & 0x0D55) != 0,
+                    (mouse.Flags & 1) != 0 ? "raw-mouse-absolute" : "raw-mouse-relative");
             }
         }
 
@@ -219,8 +224,9 @@ namespace OLEDSaver
             _absoluteMousePositions.Clear();
         }
 
-        public void NotifyKeyboardActivity()
+        public void NotifyKeyboardActivity(string source = "keyboard")
         {
+            LastKeyboardSource = source;
             _lastKeyboardTick = unchecked((uint)Environment.TickCount);
             if (KeyboardActivityDetected != null)
             {
@@ -228,13 +234,13 @@ namespace OLEDSaver
             }
         }
 
-        public void NotifyMouseActivity(int deltaX, int deltaY, bool buttonOrWheel)
+        public void NotifyMouseActivity(int deltaX, int deltaY, bool buttonOrWheel, string source = "mouse")
         {
             if (deltaX == 0 && deltaY == 0 && !buttonOrWheel) return;
             _lastMouseTick = unchecked((uint)Environment.TickCount);
             if (MouseActivityDetected != null)
             {
-                MouseActivityDetected(this, new MouseActivityEventArgs(deltaX, deltaY, buttonOrWheel));
+                MouseActivityDetected(this, new MouseActivityEventArgs(deltaX, deltaY, buttonOrWheel, source));
             }
         }
 
