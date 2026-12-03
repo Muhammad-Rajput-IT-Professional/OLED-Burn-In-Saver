@@ -24,6 +24,7 @@ namespace OLEDSaver
         // Core engines
         private AppSettings _settings;
         private InputWatcher _inputWatcher;
+        private ControllerWatcher _controllerWatcher;
         private BlackoutManager _blackoutManager;
         private TeamsWatcher _teamsWatcher;
         private MediaPlaybackWatcher _mediaWatcher;
@@ -53,6 +54,7 @@ namespace OLEDSaver
         private NumericUpDown _numMinutes;
         private RadioButton _rbKeyboardOnly;
         private RadioButton _rbKeyboardAndMouse;
+        private Label _lblControllerStatus;
 
         private RadioButton _rbActionBlackout;
         private RadioButton _rbActionPowerOff;
@@ -315,11 +317,18 @@ namespace OLEDSaver
             _rbKeyboardAndMouse.CheckedChanged += TriggerMode_CheckedChanged;
             cardConfig.Controls.Add(_rbKeyboardAndMouse);
 
+            _lblControllerStatus = new Label();
+            _lblControllerStatus.Text = "Controller: checking Xbox-compatible gamepads...";
+            _lblControllerStatus.Location = new Point(24, _rbKeyboardAndMouse.Bottom + 8);
+            _lblControllerStatus.AutoSize = true;
+            _lblControllerStatus.ForeColor = ColTextSecondary;
+            cardConfig.Controls.Add(_lblControllerStatus);
+
             Label lblPrivacy = new Label();
             lblPrivacy.Text = "🔒 Privacy: Passive input timestamping only. Keystrokes are never logged, recorded, or read.";
             lblPrivacy.Font = new Font("Segoe UI", 8f, FontStyle.Italic);
             lblPrivacy.ForeColor = Color.FromArgb(130, 180, 160);
-            lblPrivacy.Location = new Point(24, _rbKeyboardAndMouse.Bottom + 12);
+            lblPrivacy.Location = new Point(24, _lblControllerStatus.Bottom + 12);
             lblPrivacy.AutoSize = true;
             cardConfig.Controls.Add(lblPrivacy);
 
@@ -667,6 +676,8 @@ namespace OLEDSaver
         {
             _inputWatcher = new InputWatcher(this.Handle);
             _blackoutManager = new BlackoutManager(this.Handle);
+            _controllerWatcher = new ControllerWatcher();
+            _blackoutManager.ControllerActive = () => _controllerWatcher.IsActive;
 
             // Wake up immediately when physical keyboard input is detected
             _inputWatcher.KeyboardActivityDetected += (s, e) =>
@@ -1026,6 +1037,12 @@ namespace OLEDSaver
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x007E) // WM_DISPLAYCHANGE
+            {
+                if (_inputWatcher != null) _inputWatcher.ResetMousePosition();
+                if (_blackoutManager != null) _blackoutManager.RefreshDisplayBounds();
+            }
+
             if (m.Msg == BlackoutManager.WM_WAKE_BLACKOUT)
             {
                 if (_blackoutManager != null) _blackoutManager.RequestWakeUp();
@@ -1074,6 +1091,11 @@ namespace OLEDSaver
 
         private void UIUpdateTimer_Tick(object sender, EventArgs e)
         {
+            int controllers = _controllerWatcher.ConnectedCount;
+            _lblControllerStatus.Text = controllers == 0
+                ? "Controller: no Xbox-compatible gamepad connected"
+                : string.Format("Controller: {0} connected - input counts in both idle modes", controllers);
+
             if (_blackoutManager.IsBlackoutActive)
             {
                 _lblCountdown.Text = "00:00";
@@ -1159,6 +1181,8 @@ namespace OLEDSaver
             TimeSpan idle = (_settings.IdleMode == "KeyboardOnly")
                 ? _inputWatcher.GetKeyboardIdleTime()
                 : _inputWatcher.GetSystemInputIdleTime();
+            TimeSpan controllerIdle = _controllerWatcher.GetIdleTime();
+            if (controllerIdle < idle) idle = controllerIdle;
 
             TimeSpan target = TimeSpan.FromMinutes(_settings.TimeoutMinutes);
             TimeSpan remaining = target - idle;
@@ -1204,37 +1228,13 @@ namespace OLEDSaver
                 _inputWatcher.ResetTimer();
             }
 
-            List<Rectangle> targetBounds = new List<Rectangle>();
-
-            // Query live Screen.AllScreens directly to ensure 100% exact hardware coordinates
-            foreach (Screen s in Screen.AllScreens)
-            {
-                bool isSelected = false;
-                foreach (DisplayInfo d in _displays)
-                {
-                    if (d.DeviceName == s.DeviceName && d.IsSelected)
-                    {
-                        isSelected = true;
-                        break;
-                    }
-                }
-
-                if (isSelected)
-                {
-                    targetBounds.Add(s.Bounds);
-                }
-            }
-
-            if (targetBounds.Count == 0)
-            {
-                foreach (Screen s in Screen.AllScreens)
-                {
-                    targetBounds.Add(s.Bounds);
-                }
-            }
+            List<string> targetDevices = new List<string>();
+            foreach (DisplayInfo display in _displays)
+                if (display.IsSelected) targetDevices.Add(display.DeviceName);
+            bool allDisplays = targetDevices.Count == 0 || targetDevices.Count == _displays.Count;
 
             _blackoutManager.UseRawMouseInput = _inputWatcher.IsRawInputRegistered;
-            _blackoutManager.StartAction(_settings.ScreenAction, targetBounds, _settings.WakeSensitivityPixels);
+            _blackoutManager.StartAction(_settings.ScreenAction, targetDevices, allDisplays, _settings.WakeSensitivityPixels);
         }
 
         private void TogglePause()
@@ -1339,6 +1339,7 @@ namespace OLEDSaver
             {
                 _inputWatcher.Dispose();
             }
+            if (_controllerWatcher != null) _controllerWatcher.Dispose();
             if (_trayIcon != null)
             {
                 _trayIcon.Visible = false;
@@ -1357,6 +1358,7 @@ namespace OLEDSaver
                 }
                 if (_uiUpdateTimer != null) _uiUpdateTimer.Dispose();
                 if (_inputWatcher != null) _inputWatcher.Dispose();
+                if (_controllerWatcher != null) _controllerWatcher.Dispose();
                 if (_blackoutManager != null) _blackoutManager.Dispose();
                 if (_teamsWatcher != null) _teamsWatcher.Dispose();
                 if (_mediaWatcher != null) _mediaWatcher.Dispose();

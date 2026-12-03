@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -101,7 +102,8 @@ namespace OLEDSaver
         private uint _lastKeyboardTick;
         private uint _lastMouseTick;
         private bool _rawInputRegistered;
-        private Point? _lastAbsoluteMousePosition;
+        private readonly Dictionary<IntPtr, Point> _absoluteMousePositions = new Dictionary<IntPtr, Point>();
+        private Rectangle _absoluteMouseBounds;
         private bool _isDisposed = false;
 
         public event EventHandler KeyboardActivityDetected;
@@ -195,15 +197,26 @@ namespace OLEDSaver
                 {
                     Rectangle bounds = (mouse.Flags & 2) != 0
                         ? SystemInformation.VirtualScreen : Screen.PrimaryScreen.Bounds;
+                    if (bounds != _absoluteMouseBounds || (mouse.Flags & 4) != 0)
+                    {
+                        ResetMousePosition();
+                        _absoluteMouseBounds = bounds;
+                    }
                     Point current = new Point((int)((long)dx * bounds.Width / 65535),
                         (int)((long)dy * bounds.Height / 65535));
-                    Point previous = _lastAbsoluteMousePosition ?? current;
-                    _lastAbsoluteMousePosition = current;
+                    Point previous;
+                    if (!_absoluteMousePositions.TryGetValue(header.Device, out previous)) previous = current;
+                    _absoluteMousePositions[header.Device] = current;
                     dx = current.X - previous.X;
                     dy = current.Y - previous.Y;
                 }
                 NotifyMouseActivity(dx, dy, (mouse.ButtonFlags & 0x0D55) != 0);
             }
+        }
+
+        public void ResetMousePosition()
+        {
+            _absoluteMousePositions.Clear();
         }
 
         public void NotifyKeyboardActivity()

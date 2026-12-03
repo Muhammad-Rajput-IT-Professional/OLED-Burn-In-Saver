@@ -50,6 +50,12 @@ namespace OLEDSaver
         private const int SW_MINIMIZE = 6;
 
         private List<BlackoutForm> _activeForms = new List<BlackoutForm>();
+        private readonly Dictionary<string, BlackoutForm[]> _displayPanels =
+            new Dictionary<string, BlackoutForm[]>(StringComparer.OrdinalIgnoreCase);
+        private List<string> _targetDevices = new List<string>();
+        private bool _targetAllDisplays;
+        private readonly Timer _displayTimer;
+        private bool _refreshingDisplays;
         private IntPtr _minimizedFullscreenWindow = IntPtr.Zero;
         internal const int WM_WAKE_BLACKOUT = 0x8001;
         private BlackoutWakeGuard _wakeGuard;
@@ -66,6 +72,10 @@ namespace OLEDSaver
         public bool IsBlackoutActive { get; private set; }
         public bool IsHardwarePowerOff { get { return _isHardwarePowerOff; } }
         public bool UseRawMouseInput { get; set; }
+        internal Func<bool> ControllerActive
+        {
+            set { _wakeGuard.ControllerActive = value; }
+        }
 
         public event EventHandler BlackoutStarted;
         public event EventHandler BlackoutEnded;
@@ -76,6 +86,9 @@ namespace OLEDSaver
             _wakeGuard = new BlackoutWakeGuard(
                 () => PostMessage(_hostHwnd, WM_WAKE_BLACKOUT, IntPtr.Zero, IntPtr.Zero),
                 () => System.Diagnostics.Process.GetCurrentProcess().Kill());
+            _displayTimer = new Timer();
+            _displayTimer.Interval = 250;
+            _displayTimer.Tick += (s, e) => RefreshDisplayBounds();
         }
 
         public void UpdateHostWindow(IntPtr hostHwnd)
@@ -83,7 +96,7 @@ namespace OLEDSaver
             _hostHwnd = hostHwnd;
         }
 
-        public void StartAction(string screenAction, List<Rectangle> targetScreenBounds, int sensitivityPixels)
+        public void StartAction(string screenAction, List<string> targetDevices, bool allDisplays, int sensitivityPixels)
         {
             lock (_lock)
             {
@@ -93,7 +106,7 @@ namespace OLEDSaver
                 _mouseDeltaX = _mouseDeltaY = 0;
                 _blackoutStartTick = Environment.TickCount;
                 _isHardwarePowerOff = (screenAction == "HardwarePowerOff");
-                _wakeGuard.Start(_sensitivityPixels, !_isHardwarePowerOff, UseRawMouseInput);
+                _wakeGuard.Start(UseRawMouseInput);
 
                 if (_isHardwarePowerOff)
                 {
@@ -115,27 +128,14 @@ namespace OLEDSaver
                 }
                 else
                 {
+                    _targetDevices = new List<string>(targetDevices);
+                    _targetAllDisplays = allDisplays;
+                    Dictionary<string, Rectangle> current = DisplayHelper.GetCurrentMonitorBounds();
+                    List<Rectangle> targetScreenBounds = new List<Rectangle>(
+                        SelectDisplayBounds(current, _targetDevices, _targetAllDisplays).Values);
                     MinimizeFullscreenWindow(targetScreenBounds);
-
-                    // Pure OLED Blackout Overlay (#000000)
-                    // Creates true pitch-black window on selected monitors only
-                    foreach (Rectangle bounds in targetScreenBounds)
-                    {
-                        // No individual window is full-screen, avoiding the shell's
-                        // full-screen notification rule without leaving a visible gap.
-                        int topHeight = bounds.Height / 2;
-                        Rectangle[] panels = new Rectangle[]
-                        {
-                            new Rectangle(bounds.X, bounds.Y, bounds.Width, topHeight),
-                            new Rectangle(bounds.X, bounds.Y + topHeight, bounds.Width, bounds.Height - topHeight)
-                        };
-                        foreach (Rectangle panel in panels)
-                        {
-                            BlackoutForm form = new BlackoutForm(panel, RequestWakeUp);
-                            _activeForms.Add(form);
-                            form.Show();
-                        }
-                    }
+                    RefreshDisplayBounds();
+                    _displayTimer.Start();
 
                     if (!_isCursorHidden)
                     {
@@ -156,6 +156,7 @@ namespace OLEDSaver
             lock (_lock)
             {
                 if (!IsBlackoutActive) return;
+                _displayTimer.Stop();
 
                 // Close all blackout forms
                 foreach (BlackoutForm form in _activeForms)
@@ -170,6 +171,7 @@ namespace OLEDSaver
                     }
                 }
                 _activeForms.Clear();
+                _displayPanels.Clear();
 
                 if (_isCursorHidden)
                 {
@@ -229,6 +231,86 @@ namespace OLEDSaver
             }
         }
 
+        internal static Dictionary<string, Rectangle> SelectDisplayBounds(
+            Dictionary<string, Rectangle> current, List<string> targetDevices, bool allDisplays)
+        {
+            Dictionary<string, Rectangle> selected = new Dictionary<string, Rectangle>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, Rectangle> display in current)
+            {
+                if (allDisplays || targetDevices.Exists(id =>
+                    string.Equals(id, display.Key, StringComparison.OrdinalIgnoreCase)))
+                {
+                    selected.Add(display.Key, display.Value);
+                }
+            }
+            return selected;
+        }
+
+        internal static Rectangle[] GetPanelBounds(Rectangle bounds)
+        {
+            int topHeight = bounds.Height / 2;
+            return new Rectangle[]
+            {
+                new Rectangle(bounds.X, bounds.Y, bounds.Width, topHeight),
+                new Rectangle(bounds.X, bounds.Y + topHeight, bounds.Width, bounds.Height - topHeight)
+            };
+        }
+
+        public void RefreshDisplayBounds()
+        {
+            if (!IsBlackoutActive || _isHardwarePowerOff || _refreshingDisplays) return;
+            _refreshingDisplays = true;
+            try
+            {
+                RefreshDisplayBoundsCore();
+            }
+            finally
+            {
+                _refreshingDisplays = false;
+            }
+        }
+
+        private void RefreshDisplayBoundsCore()
+        {
+            Dictionary<string, Rectangle> current = DisplayHelper.GetCurrentMonitorBounds();
+            // A transient enumeration failure must not uncover existing black panels.
+            if (current.Count == 0) return;
+            Dictionary<string, Rectangle> selected = SelectDisplayBounds(current, _targetDevices, _targetAllDisplays);
+            foreach (KeyValuePair<string, Rectangle> display in selected)
+            {
+                Rectangle[] bounds = GetPanelBounds(display.Value);
+                BlackoutForm[] panels;
+                if (!_displayPanels.TryGetValue(display.Key, out panels))
+                {
+                    panels = new BlackoutForm[2];
+                    for (int i = 0; i < panels.Length; i++)
+                    {
+                        panels[i] = new BlackoutForm(bounds[i], RequestWakeUp);
+                        _activeForms.Add(panels[i]);
+                        panels[i].Show();
+                    }
+                    _displayPanels.Add(display.Key, panels);
+                }
+                else
+                {
+                    for (int i = 0; i < panels.Length; i++)
+                    {
+                        if (panels[i].Bounds != bounds[i]) panels[i].UpdatePanelBounds(bounds[i]);
+                    }
+                }
+            }
+            foreach (string device in new List<string>(_displayPanels.Keys))
+            {
+                if (selected.ContainsKey(device)) continue;
+                foreach (BlackoutForm form in _displayPanels[device])
+                {
+                    _activeForms.Remove(form);
+                    form.Dispose();
+                }
+                _displayPanels.Remove(device);
+            }
+        }
+
         public void HandleKeyboardActivity()
         {
             _wakeGuard.NoteRawInput();
@@ -267,6 +349,7 @@ namespace OLEDSaver
         public void Dispose()
         {
             RequestWakeUp();
+            _displayTimer.Dispose();
             _wakeGuard.Dispose();
         }
     }

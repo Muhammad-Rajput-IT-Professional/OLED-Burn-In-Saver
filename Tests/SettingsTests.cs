@@ -125,6 +125,7 @@ internal static class SettingsTests
             FullscreenTests.Run();
             InputTests.Run();
             WakeGuardTests.Run();
+            ControllerTests.Run();
         }
         finally
         {

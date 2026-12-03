@@ -1,5 +1,4 @@
 using System;
-using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -18,9 +17,6 @@ namespace OLEDSaver
         private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
 
         [DllImport("user32.dll")]
-        private static extern bool GetCursorPos(out Point point);
-
-        [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int key);
 
         private readonly object _sync = new object();
@@ -34,10 +30,8 @@ namespace OLEDSaver
         private uint _inputTick;
         private uint _requestTick;
         private uint _rawInputTick;
-        private Point _cursor;
-        private int _sensitivity;
-        private bool _watchCursor;
         private bool _expectRawInput;
+        internal Func<bool> ControllerActive { get; set; }
 
         internal BlackoutWakeGuard(Action requestWake, Action emergencyExit)
         {
@@ -46,26 +40,19 @@ namespace OLEDSaver
             _timer = new Timer(Poll, null, Timeout.Infinite, Timeout.Infinite);
         }
 
-        internal void Start(int sensitivity, bool watchCursor, bool expectRawInput)
+        internal void Start(bool expectRawInput)
         {
-            Point cursor;
-            GetCursorPos(out cursor);
-            Begin(unchecked((uint)Environment.TickCount), ReadInputTick(), cursor,
-                sensitivity, watchCursor, expectRawInput);
+            Begin(unchecked((uint)Environment.TickCount), ReadInputTick(), expectRawInput);
             _timer.Change(50, 50);
         }
 
-        internal void Begin(uint now, uint inputTick, Point cursor, int sensitivity,
-            bool watchCursor, bool expectRawInput)
+        internal void Begin(uint now, uint inputTick, bool expectRawInput)
         {
             lock (_sync)
             {
                 if (_disposed) return;
                 _startTick = _rawInputTick = now;
                 _inputTick = inputTick;
-                _cursor = cursor;
-                _sensitivity = sensitivity;
-                _watchCursor = watchCursor;
                 _expectRawInput = expectRawInput;
                 _wakeRequested = false;
                 _armed = true;
@@ -95,13 +82,11 @@ namespace OLEDSaver
 
         private void Poll(object state)
         {
-            Point cursor;
-            bool haveCursor = GetCursorPos(out cursor);
             Check(unchecked((uint)Environment.TickCount), ReadInputTick(),
-                (GetAsyncKeyState(0x1B) & 0x8000) != 0, haveCursor ? (Point?)cursor : null);
+                (GetAsyncKeyState(0x1B) & 0x8000) != 0, ControllerActive != null && ControllerActive());
         }
 
-        internal void Check(uint now, uint inputTick, bool escapeDown, Point? cursor)
+        internal void Check(uint now, uint inputTick, bool escapeDown, bool controllerActive = false)
         {
             lock (_sync)
             {
@@ -123,17 +108,17 @@ namespace OLEDSaver
 
                 bool settling = unchecked(now - _startTick) < 1500;
                 bool rawInputArriving = _expectRawInput && unchecked(now - _rawInputTick) < 250;
-                bool inputChanged = inputTick != 0 && inputTick != _inputTick;
-                bool mouseMoved = _watchCursor && cursor.HasValue &&
-                    (Math.Abs((long)cursor.Value.X - _cursor.X) >= _sensitivity ||
-                     Math.Abs((long)cursor.Value.Y - _cursor.Y) >= _sensitivity);
+                bool inputChanged = inputTick != 0 &&
+                    unchecked(now - inputTick) < unchecked(now - _inputTick);
                 if (settling || rawInputArriving)
                 {
                     _inputTick = inputTick;
-                    if (cursor.HasValue) _cursor = cursor.Value;
                 }
 
-                if (escapeDown || (!settling && !rawInputArriving && (inputChanged || mouseMoved)))
+                // Dock/DPI changes and game cursor warps can change coordinates without input.
+                // Never use cursor position alone as evidence that the user wants to wake.
+                if (escapeDown || (!settling && controllerActive) ||
+                    (!settling && !rawInputArriving && inputChanged))
                 {
                     _wakeRequested = true;
                     _requestTick = now;

@@ -28,6 +28,50 @@ namespace OLEDSaver
 
     public static class DisplayHelper
     {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct MONITORINFOEX
+        {
+            public int Size;
+            public RECT Monitor;
+            public RECT Work;
+            public uint Flags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string DeviceName;
+        }
+
+        private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFOEX info);
+
+        internal static Dictionary<string, Rectangle> GetCurrentMonitorBounds()
+        {
+            // Screen caches bounds; exclusive fullscreen can change them before its cache updates.
+            Dictionary<string, Rectangle> result = new Dictionary<string, Rectangle>(StringComparer.OrdinalIgnoreCase);
+            bool success = EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero,
+                delegate(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data)
+                {
+                    MONITORINFOEX info = new MONITORINFOEX();
+                    info.Size = Marshal.SizeOf(info);
+                    if (GetMonitorInfo(monitor, ref info))
+                    {
+                        result[info.DeviceName] = Rectangle.FromLTRB(info.Monitor.Left, info.Monitor.Top,
+                            info.Monitor.Right, info.Monitor.Bottom);
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            return success ? result : new Dictionary<string, Rectangle>();
+        }
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
         private struct DISPLAY_DEVICE
         {

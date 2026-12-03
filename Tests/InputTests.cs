@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
@@ -15,6 +17,8 @@ internal static class InputTests
     internal static void Run()
     {
         InputWatcher watcher = (InputWatcher)FormatterServices.GetUninitializedObject(typeof(InputWatcher));
+        typeof(InputWatcher).GetField("_absoluteMousePositions", BindingFlags.Instance | BindingFlags.NonPublic)
+            .SetValue(watcher, new Dictionary<IntPtr, Point>());
         int keyboardEvents = 0;
         int mouseEvents = 0;
         MouseActivityEventArgs lastMouse = null;
@@ -67,6 +71,21 @@ internal static class InputTests
             watcher.ProcessRawInput(packet, (uint)(headerSize + 24));
             Assert(mouseEvents == 3 && lastMouse.DeltaX > 0,
                 "Absolute pointing devices must still report physical movement.");
+            Marshal.WriteIntPtr(packet, 8, new IntPtr(123));
+            Marshal.WriteInt32(packet, headerSize + 12, 50000);
+            watcher.ProcessRawInput(packet, (uint)(headerSize + 24));
+            Assert(mouseEvents == 3, "Switching absolute devices must not invent mouse movement.");
+            Marshal.WriteIntPtr(packet, 8, IntPtr.Zero);
+            watcher.ProcessRawInput(packet, (uint)(headerSize + 24));
+            Assert(mouseEvents == 4, "Each absolute device must retain its own movement history.");
+            watcher.ResetMousePosition();
+            Marshal.WriteInt32(packet, headerSize + 12, 1000);
+            watcher.ProcessRawInput(packet, (uint)(headerSize + 24));
+            Assert(mouseEvents == 4, "Display changes must reset absolute coordinates without waking.");
+            Marshal.WriteInt16(packet, headerSize, 5);
+            Marshal.WriteInt32(packet, headerSize + 12, 60000);
+            watcher.ProcessRawInput(packet, (uint)(headerSize + 24));
+            Assert(mouseEvents == 4, "Mouse attribute changes must not be interpreted as physical movement.");
 
             OLEDSaver.Environment.TestTickCount = int.MaxValue - 10;
             watcher.ResetTimer();
@@ -138,6 +157,10 @@ internal static class InputTests
             typeof(BlackoutManager).GetField("<IsBlackoutActive>k__BackingField", flags).SetValue(manager, true);
             manager.HandleKeyboardActivity();
             Assert(!manager.IsBlackoutActive, "A key press must wake blackout after the grace period.");
+            Timer timer = (Timer)typeof(BlackoutManager).GetField("_displayTimer", flags).GetValue(manager);
+            timer.Start();
+            Assert(timer.Enabled, "Keyboard wake must not dispose display tracking needed by later blackouts.");
+            timer.Stop();
         }
     }
 }

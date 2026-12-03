@@ -7,6 +7,14 @@ namespace OLEDSaver
 {
     public class BlackoutForm : Form
     {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WINDOWPOS
+        {
+            public IntPtr Window, InsertAfter;
+            public int X, Y, Width, Height;
+            public uint Flags;
+        }
+
         private const int WS_EX_TOOLWINDOW = 0x00000080;
         private const int WS_EX_TOPMOST = 0x00000008;
         private const int WS_EX_NOACTIVATE = 0x08000000;
@@ -29,6 +37,7 @@ namespace OLEDSaver
             _showTick = Environment.TickCount;
 
             this.FormBorderStyle = FormBorderStyle.None;
+            this.AutoScaleMode = AutoScaleMode.None;
             this.StartPosition = FormStartPosition.Manual;
             this.Bounds = _targetBounds;
             this.BackColor = Color.Black;
@@ -62,13 +71,41 @@ namespace OLEDSaver
             base.OnShown(e);
             _showTick = Environment.TickCount;
 
-            // Keep the user's foreground app active.
+            UpdatePanelBounds(_targetBounds);
+        }
+
+        internal void UpdatePanelBounds(Rectangle bounds)
+        {
+            _targetBounds = bounds;
+
+            // Bypass Form.Bounds' current-desktop size clamp while a mode switch is settling.
             try
             {
-                SetWindowPos(this.Handle, HWND_TOPMOST, _targetBounds.X, _targetBounds.Y, _targetBounds.Width, _targetBounds.Height, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+                SetWindowPos(this.Handle, HWND_TOPMOST, bounds.X, bounds.Y, bounds.Width, bounds.Height,
+                    SWP_NOACTIVATE | (Visible ? SWP_SHOWWINDOW : 0));
             }
             catch
             {
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x02E0) // WM_DPICHANGED: the manager owns exact physical panel bounds.
+            {
+                UpdatePanelBounds(_targetBounds);
+                return;
+            }
+            base.WndProc(ref m);
+            if (m.Msg == 0x0046 && !_isClosing) // WM_WINDOWPOSCHANGING
+            {
+                WINDOWPOS position = (WINDOWPOS)Marshal.PtrToStructure(m.LParam, typeof(WINDOWPOS));
+                if ((position.Flags & 1) == 0)
+                {
+                    position.Width = _targetBounds.Width;
+                    position.Height = _targetBounds.Height;
+                    Marshal.StructureToPtr(position, m.LParam, false);
+                }
             }
         }
 

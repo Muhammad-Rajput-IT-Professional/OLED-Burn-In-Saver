@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Drawing;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -20,38 +19,48 @@ internal static class WakeGuardTests
         int exits = 0;
         using (BlackoutWakeGuard guard = new BlackoutWakeGuard(() => requests++, () => exits++))
         {
-            guard.Begin(1000, 900, Point.Empty, 10, true, true);
-            guard.Check(2000, 1900, false, new Point(20, 0));
-            guard.Check(2600, 1900, false, new Point(20, 0));
+            guard.Begin(1000, 900, true);
+            guard.Check(2000, 1900, false);
+            guard.Check(2600, 1900, false);
             Assert(requests == 0, "Fullscreen transition input must settle without immediately waking.");
-            guard.Check(2700, 2700, false, new Point(20, 0));
+            guard.Check(2700, 2700, false);
             Assert(requests == 1, "OS input must wake when registered raw input stops arriving.");
             guard.Stop();
-            guard.Check(6000, 2700, false, null);
+            guard.Check(6000, 2700, false);
             Assert(exits == 0, "An acknowledged wake must cancel emergency exit.");
 
             requests = 0;
-            guard.Begin(1000, 0, Point.Empty, 10, true, true);
-            guard.Check(2600, 0, false, new Point(10, 0));
-            Assert(requests == 1, "Cursor movement must remain a fallback if other input APIs fail.");
+            guard.Begin(1000, 0, true);
+            guard.Check(2600, 0, false);
+            guard.Check(10000, 0, false);
+            Assert(requests == 0, "No-input dock transitions must never dismiss blackout.");
+            guard.Check(10050, 10050, false);
+            Assert(requests == 1, "Real OS input must still wake after an arbitrary idle interval.");
 
             requests = 0;
-            guard.Begin(1000, 900, Point.Empty, 10, false, false);
-            guard.Check(2600, 900, false, new Point(500, 500));
+            guard.Begin(1000, 900, true);
+            guard.Check(4000, 500, false);
+            Assert(requests == 0, "A stale input timestamp from device reinitialization must not wake.");
+            guard.Check(4100, 4100, false);
+            Assert(requests == 1, "New input must wake after a stale dock input report.");
+
+            requests = 0;
+            guard.Begin(1000, 900, false);
+            guard.Check(2600, 900, false);
             Assert(requests == 0, "Hardware standby cursor jumps must not trigger wake.");
-            guard.Check(2700, 2700, false, null);
+            guard.Check(2700, 2700, false);
             Assert(requests == 1, "Hardware standby must still wake on Windows input.");
 
             requests = 0;
-            guard.Begin(1000, 900, Point.Empty, 10, true, true);
+            guard.Begin(1000, 900, true);
             try
             {
                 OLEDSaver.Environment.TestTickCount = 2600;
                 guard.NoteRawInput();
-                guard.Check(2650, 2600, false, new Point(3, 0));
-                guard.Check(3000, 2600, false, new Point(3, 0));
+                guard.Check(2650, 2600, false);
+                guard.Check(3000, 2600, false);
                 Assert(requests == 0, "Working raw input must preserve mouse wake sensitivity.");
-                guard.Check(3100, 3100, false, new Point(4, 0));
+                guard.Check(3100, 3100, false);
                 Assert(requests == 1, "Fallback must resume after raw input delivery stops.");
             }
             finally
@@ -60,20 +69,32 @@ internal static class WakeGuardTests
             }
 
             requests = 0;
-            guard.Begin(1000, 900, Point.Empty, 10, true, true);
-            guard.Check(1050, 900, true, null);
+            guard.Begin(1000, 900, true);
+            guard.Check(1050, 900, true);
             Assert(requests == 1, "Escape must bypass settling and raw-input dependencies.");
-            guard.Check(3049, 900, false, null);
+            guard.Check(3049, 900, false);
             Assert(exits == 0, "Emergency exit must allow the UI time to acknowledge wake.");
-            guard.Check(3050, 900, false, null);
-            guard.Check(4000, 900, false, null);
+            guard.Check(3050, 900, false);
+            guard.Check(4000, 900, false);
             Assert(exits == 1, "An unacknowledged wake must close the saver exactly once.");
 
             requests = exits = 0;
-            guard.Begin(uint.MaxValue - 1000, uint.MaxValue - 1100, Point.Empty, 10, true, false);
-            guard.Check(600, 600, false, null);
-            guard.Check(2600, 600, false, null);
+            guard.Begin(uint.MaxValue - 1000, uint.MaxValue - 1100, false);
+            guard.Check(600, 600, false);
+            guard.Check(2600, 600, false);
             Assert(requests == 1 && exits == 1, "Recovery must survive native tick rollover.");
+
+            requests = exits = 0;
+            guard.Begin(1000, 900, true);
+            guard.Check(1200, 900, false, true);
+            Assert(requests == 0, "Controller wake must respect the blackout settling period.");
+            guard.Check(2600, 900, false, true);
+            Assert(requests == 1, "Controller input must wake without keyboard or mouse input.");
+            guard.Check(4600, 900, false, false);
+            Assert(exits == 1, "Controller wake must retain blocked-UI recovery.");
+            guard.Begin(1000, 900, true);
+            guard.Check(5000, 900, false, false);
+            Assert(requests == 1, "An idle connected controller must not dismiss blackout.");
         }
 
         TestWakeDispatch();
@@ -90,8 +111,8 @@ internal static class WakeGuardTests
             BlackoutWakeGuard guard = (BlackoutWakeGuard)typeof(BlackoutManager).GetField("_wakeGuard", flags).GetValue(manager);
             typeof(BlackoutManager).GetField("<IsBlackoutActive>k__BackingField", flags).SetValue(manager, true);
             uint now = unchecked((uint)System.Environment.TickCount);
-            guard.Begin(now, 0, Point.Empty, 10, true, true);
-            guard.Check(now, 0, true, null);
+            guard.Begin(now, 0, true);
+            guard.Check(now, 0, true);
             Stopwatch wait = Stopwatch.StartNew();
             while (manager.IsBlackoutActive && wait.ElapsedMilliseconds < 3000)
             {
@@ -99,7 +120,7 @@ internal static class WakeGuardTests
                 Thread.Sleep(10);
             }
             Assert(!manager.IsBlackoutActive, "The real main window must process the independent wake message.");
-            guard.Check(unchecked(now + 3000), 0, false, null);
+            guard.Check(unchecked(now + 3000), 0, false);
             Assert(!form.Visible, "Recovery testing must not show the main window or create blackout panels.");
         }
     }
@@ -142,11 +163,11 @@ internal static class WakeGuardTests
                     Process.GetCurrentProcess().Kill();
                 }))
             {
-                guard.Start(10, true, false);
+                guard.Start(false);
                 ThreadPool.QueueUserWorkItem(delegate
                 {
                     Thread.Sleep(100);
-                    guard.Check(unchecked((uint)System.Environment.TickCount), 0, true, null);
+                    guard.Check(unchecked((uint)System.Environment.TickCount), 0, true);
                 });
                 // This window is never shown. Only the child process is intentionally blocked.
                 Thread.Sleep(Timeout.Infinite);
