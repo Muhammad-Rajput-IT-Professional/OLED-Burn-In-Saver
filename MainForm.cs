@@ -21,6 +21,13 @@ namespace OLEDSaver
         [DllImport("user32.dll")]
         private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hWnd);
+
+        private int _uiDpi = 96;
+        private bool _uiReady;
+        private readonly List<Font> _uiFonts = new List<Font>();
+
         // Core engines
         private AppSettings _settings;
         private InputWatcher _inputWatcher;
@@ -104,6 +111,8 @@ namespace OLEDSaver
             DiagnosticLog.SetEnabled(_settings.DiagnosticsEnabled);
 
             InitializeForm();
+            _uiReady = true;
+            ApplyUiDpi(ReadWindowDpi());
             InitializeTray();
             InitializeInputAndBlackout();
 
@@ -125,13 +134,14 @@ namespace OLEDSaver
 
         private void InitializeForm()
         {
+            this.AutoScaleMode = AutoScaleMode.None;
             this.Text = "OLED Blackout Saver";
             this.Size = new Size(720, 880);
             this.MinimumSize = new Size(680, 750);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = ColBg;
             this.ForeColor = ColTextPrimary;
-            this.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            this.Font = CreateUiFont(9.5f);
 
             try
             {
@@ -159,7 +169,7 @@ namespace OLEDSaver
 
             Label titleLabel = new Label();
             titleLabel.Text = "OLED Blackout Saver";
-            titleLabel.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
+            titleLabel.Font = CreateUiFont(16f, FontStyle.Bold);
             titleLabel.ForeColor = ColTextPrimary;
             titleLabel.AutoSize = true;
             titleLabel.Location = new Point(24, 12);
@@ -167,7 +177,7 @@ namespace OLEDSaver
 
             Label subtitleLabel = new Label();
             subtitleLabel.Text = "Keystroke Inactivity Monitor • True OLED Black (#000000) & Screen Power Off";
-            subtitleLabel.Font = new Font("Segoe UI", 8.5f, FontStyle.Regular);
+            subtitleLabel.Font = CreateUiFont(8.5f);
             subtitleLabel.ForeColor = ColTextSecondary;
             subtitleLabel.AutoSize = true;
             subtitleLabel.Location = new Point(26, titleLabel.Bottom + 6);
@@ -177,7 +187,7 @@ namespace OLEDSaver
 
             _lblStatusBadge = new Label();
             _lblStatusBadge.Text = "● ACTIVE";
-            _lblStatusBadge.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _lblStatusBadge.Font = CreateUiFont(9f, FontStyle.Bold);
             _lblStatusBadge.ForeColor = ColAccent;
             _lblStatusBadge.BackColor = Color.FromArgb(16, 45, 38);
             _lblStatusBadge.TextAlign = ContentAlignment.MiddleCenter;
@@ -209,7 +219,7 @@ namespace OLEDSaver
             Label lblTimerHeading = new Label();
             lblTimerHeading.Text = "COUNTDOWN TO SCREEN PROTECTION";
             lblTimerHeading.UseMnemonic = false;
-            lblTimerHeading.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            lblTimerHeading.Font = CreateUiFont(8.5f, FontStyle.Bold);
             lblTimerHeading.ForeColor = ColTextSecondary;
             lblTimerHeading.Location = new Point(24, 16);
             lblTimerHeading.AutoSize = true;
@@ -217,7 +227,7 @@ namespace OLEDSaver
 
             _lblCountdown = new Label();
             _lblCountdown.Text = "05:00";
-            _lblCountdown.Font = new Font("Segoe UI", 34f, FontStyle.Bold);
+            _lblCountdown.Font = CreateUiFont(34f, FontStyle.Bold);
             _lblCountdown.ForeColor = ColAccent;
             _lblCountdown.Location = new Point(20, lblTimerHeading.Bottom + 4);
             _lblCountdown.AutoSize = true;
@@ -225,7 +235,7 @@ namespace OLEDSaver
 
             _lblIdleDetails = new Label();
             _lblIdleDetails.Text = "Idle: 00:00 • Target: 5 minutes";
-            _lblIdleDetails.Font = new Font("Segoe UI", 9f);
+            _lblIdleDetails.Font = CreateUiFont(9f);
             _lblIdleDetails.ForeColor = ColTextSecondary;
             _lblIdleDetails.Location = new Point(24, _lblCountdown.Bottom + 8);
             _lblIdleDetails.AutoSize = true;
@@ -272,7 +282,7 @@ namespace OLEDSaver
             Label lblConfigTitle = new Label();
             lblConfigTitle.Text = "TIMER & INACTIVITY TRIGGER";
             lblConfigTitle.UseMnemonic = false;
-            lblConfigTitle.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            lblConfigTitle.Font = CreateUiFont(8.5f, FontStyle.Bold);
             lblConfigTitle.ForeColor = ColTextSecondary;
             lblConfigTitle.Location = new Point(24, 14);
             lblConfigTitle.AutoSize = true;
@@ -334,7 +344,7 @@ namespace OLEDSaver
 
             Label lblPrivacy = new Label();
             lblPrivacy.Text = "🔒 Privacy: Passive input timestamping only. Keystrokes are never logged, recorded, or read.";
-            lblPrivacy.Font = new Font("Segoe UI", 8f, FontStyle.Italic);
+            lblPrivacy.Font = CreateUiFont(8f, FontStyle.Italic);
             lblPrivacy.ForeColor = Color.FromArgb(130, 180, 160);
             lblPrivacy.Location = new Point(24, _lblControllerStatus.Bottom + 12);
             lblPrivacy.AutoSize = true;
@@ -351,7 +361,7 @@ namespace OLEDSaver
             Label lblActionTitle = new Label();
             lblActionTitle.Text = "IDLE ACTION / SCREEN PROTECTION MODE";
             lblActionTitle.UseMnemonic = false;
-            lblActionTitle.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            lblActionTitle.Font = CreateUiFont(8.5f, FontStyle.Bold);
             lblActionTitle.ForeColor = ColTextSecondary;
             lblActionTitle.Location = new Point(24, 14);
             lblActionTitle.AutoSize = true;
@@ -375,7 +385,7 @@ namespace OLEDSaver
 
             _lblActionHint = new Label();
             _lblActionHint.Text = "🌟 Pure OLED Blackout Overlay shuts off OLED pixels with 0ms resume on selected monitors.";
-            _lblActionHint.Font = new Font("Segoe UI", 8.5f, FontStyle.Italic);
+            _lblActionHint.Font = CreateUiFont(8.5f, FontStyle.Italic);
             _lblActionHint.ForeColor = ColAccent;
             _lblActionHint.Location = new Point(24, _rbActionPowerOff.Bottom + 10);
             _lblActionHint.AutoSize = true;
@@ -392,7 +402,7 @@ namespace OLEDSaver
             _lblDisplaysTitle = new Label();
             _lblDisplaysTitle.Text = "TARGET DISPLAYS TO BLACKOUT (OVERLAY MODE)";
             _lblDisplaysTitle.UseMnemonic = false;
-            _lblDisplaysTitle.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            _lblDisplaysTitle.Font = CreateUiFont(8.5f, FontStyle.Bold);
             _lblDisplaysTitle.ForeColor = ColTextSecondary;
             _lblDisplaysTitle.Location = new Point(24, 14);
             _lblDisplaysTitle.AutoSize = true;
@@ -405,6 +415,7 @@ namespace OLEDSaver
             _clbDisplays.BackColor = ColButtonDark;
             _clbDisplays.ForeColor = ColTextPrimary;
             _clbDisplays.BorderStyle = BorderStyle.None;
+            _clbDisplays.IntegralHeight = false;
             _clbDisplays.CheckOnClick = true;
             _clbDisplays.ItemCheck += ClbDisplays_ItemCheck;
             cardDisplays.Controls.Add(_clbDisplays);
@@ -439,7 +450,7 @@ namespace OLEDSaver
             Label lblTeamsTitle = new Label();
             lblTeamsTitle.Text = "MICROSOFT TEAMS STATUS INTEGRATION";
             lblTeamsTitle.UseMnemonic = false;
-            lblTeamsTitle.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            lblTeamsTitle.Font = CreateUiFont(8.5f, FontStyle.Bold);
             lblTeamsTitle.ForeColor = ColTextSecondary;
             lblTeamsTitle.Location = new Point(24, 14);
             lblTeamsTitle.AutoSize = true;
@@ -455,7 +466,7 @@ namespace OLEDSaver
 
             _lblTeamsCurrentStatus = new Label();
             _lblTeamsCurrentStatus.Text = "Current Teams Status: Checking...";
-            _lblTeamsCurrentStatus.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _lblTeamsCurrentStatus.Font = CreateUiFont(9f, FontStyle.Bold);
             _lblTeamsCurrentStatus.ForeColor = Color.FromArgb(120, 180, 255);
             _lblTeamsCurrentStatus.Location = new Point(24, _chkTeamsEnable.Bottom + 8);
             _lblTeamsCurrentStatus.AutoSize = true;
@@ -514,7 +525,7 @@ namespace OLEDSaver
             Label lblMediaTitle = new Label();
             lblMediaTitle.Text = "VIDEO & MEDIA PLAYBACK DETECTION";
             lblMediaTitle.UseMnemonic = false;
-            lblMediaTitle.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            lblMediaTitle.Font = CreateUiFont(8.5f, FontStyle.Bold);
             lblMediaTitle.ForeColor = ColTextSecondary;
             lblMediaTitle.Location = new Point(24, 14);
             lblMediaTitle.AutoSize = true;
@@ -530,7 +541,7 @@ namespace OLEDSaver
 
             _lblMediaCurrentStatus = new Label();
             _lblMediaCurrentStatus.Text = "Current Status: Checking...";
-            _lblMediaCurrentStatus.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _lblMediaCurrentStatus.Font = CreateUiFont(9f, FontStyle.Bold);
             _lblMediaCurrentStatus.ForeColor = Color.FromArgb(120, 180, 255);
             _lblMediaCurrentStatus.Location = new Point(24, _chkMediaEnable.Bottom + 8);
             _lblMediaCurrentStatus.AutoSize = true;
@@ -547,7 +558,7 @@ namespace OLEDSaver
             Label lblOptionsTitle = new Label();
             lblOptionsTitle.Text = "PREFERENCES & WAKE-UP BEHAVIOR";
             lblOptionsTitle.UseMnemonic = false;
-            lblOptionsTitle.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            lblOptionsTitle.Font = CreateUiFont(8.5f, FontStyle.Bold);
             lblOptionsTitle.ForeColor = ColTextSecondary;
             lblOptionsTitle.Location = new Point(24, 14);
             lblOptionsTitle.AutoSize = true;
@@ -602,7 +613,7 @@ namespace OLEDSaver
             Panel cardUpdates = CreateCard(contentPanel, ref yOffset, 130);
             Label lblVersion = new Label();
             lblVersion.Text = "APP UPDATES - Installed v" + UpdateService.VersionText;
-            lblVersion.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            lblVersion.Font = CreateUiFont(9f, FontStyle.Bold);
             lblVersion.ForeColor = ColTextSecondary;
             lblVersion.Location = new Point(24, 16);
             lblVersion.AutoSize = true;
@@ -782,9 +793,68 @@ namespace OLEDSaver
             btn.ForeColor = fg;
             btn.FlatStyle = FlatStyle.Flat;
             btn.FlatAppearance.BorderSize = 0;
-            btn.Font = new Font("Segoe UI", 9f, isAccent ? FontStyle.Bold : FontStyle.Regular);
+            btn.Font = CreateUiFont(9f, isAccent ? FontStyle.Bold : FontStyle.Regular);
             btn.Cursor = Cursors.Hand;
             return btn;
+        }
+
+        private Font CreateUiFont(float points, FontStyle style = FontStyle.Regular)
+        {
+            // Build at 96 DPI; point fonts would already grow before the control bounds are scaled.
+            Font font = new Font("Segoe UI", points * 96f / 72f, style, GraphicsUnit.Pixel);
+            _uiFonts.Add(font);
+            return font;
+        }
+
+        private int ReadWindowDpi()
+        {
+            try { return (int)GetDpiForWindow(Handle); }
+            catch (EntryPointNotFoundException)
+            {
+                using (Graphics graphics = CreateGraphics()) { return (int)Math.Round(graphics.DpiX); }
+            }
+        }
+
+        private static void CollectUiControls(Control parent, List<Control> controls)
+        {
+            controls.Add(parent);
+            foreach (Control child in parent.Controls) CollectUiControls(child, controls);
+        }
+
+        internal void ApplyUiDpi(int dpi)
+        {
+            if (!_uiReady || dpi <= 0 || dpi == _uiDpi) return;
+            float factor = (float)dpi / _uiDpi;
+            List<Control> controls = new List<Control>();
+            CollectUiControls(this, controls);
+            List<Font> fonts = new List<Font>();
+            foreach (Control control in controls)
+            {
+                Font old = control.Font;
+                fonts.Add(new Font(old.FontFamily, old.Size * factor, old.Style, GraphicsUnit.Pixel));
+                control.SuspendLayout();
+            }
+            try
+            {
+                Scale(new SizeF(factor, factor));
+                for (int i = 0; i < controls.Count; i++) controls[i].Font = fonts[i];
+                _uiDpi = dpi;
+            }
+            finally
+            {
+                for (int i = controls.Count - 1; i >= 0; i--) controls[i].ResumeLayout(true);
+            }
+            foreach (Font font in _uiFonts) font.Dispose();
+            _uiFonts.Clear();
+            _uiFonts.AddRange(fonts);
+            FitUiToWorkingArea(Screen.FromHandle(Handle).WorkingArea);
+        }
+
+        private void FitUiToWorkingArea(Rectangle workingArea)
+        {
+            MinimumSize = new Size(Math.Min((int)Math.Round(680f * _uiDpi / 96f), workingArea.Width),
+                Math.Min((int)Math.Round(750f * _uiDpi / 96f), workingArea.Height));
+            Size = new Size(Math.Min(Width, workingArea.Width), Math.Min(Height, workingArea.Height));
         }
 
         private void InitializeTray()
@@ -1197,6 +1267,18 @@ namespace OLEDSaver
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x02E0 && _uiReady) // WM_DPICHANGED
+            {
+                ApplyUiDpi((int)(m.WParam.ToInt64() & 0xffff));
+                if (m.LParam != IntPtr.Zero)
+                {
+                    NativeRect rect = (NativeRect)Marshal.PtrToStructure(m.LParam, typeof(NativeRect));
+                    Rectangle suggested = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+                    FitUiToWorkingArea(Screen.FromRectangle(suggested).WorkingArea);
+                    Bounds = suggested;
+                }
+                return;
+            }
             if (m.Msg == 0x0219 || m.Msg == 0x0218) // WM_DEVICECHANGE / WM_POWERBROADCAST
                 DiagnosticLog.Write("windows.device-power", "message=" + m.Msg + " event=" + m.WParam.ToInt64());
             if (m.Msg == 0x007E) // WM_DISPLAYCHANGE
@@ -1233,6 +1315,12 @@ namespace OLEDSaver
             }
 
             base.WndProc(ref m);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            internal int Left, Top, Right, Bottom;
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -1541,6 +1629,11 @@ namespace OLEDSaver
                 if (_trayIcon != null) _trayIcon.Dispose();
             }
             base.Dispose(disposing);
+            if (disposing)
+            {
+                foreach (Font font in _uiFonts) font.Dispose();
+                _uiFonts.Clear();
+            }
         }
     }
 }

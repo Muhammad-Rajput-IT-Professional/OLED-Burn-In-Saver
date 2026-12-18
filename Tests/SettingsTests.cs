@@ -128,6 +128,7 @@ internal static class SettingsTests
 
             TestTeamsCheckboxRestoration(saved);
             Console.WriteLine("PASS: local storage, migration, PC isolation, preference round-trips, checkbox restoration.");
+            LayoutTests.Run();
             FullscreenTests.Run();
             InputTests.Run();
             WakeGuardTests.Run();
