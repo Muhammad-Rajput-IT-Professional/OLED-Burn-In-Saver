@@ -13,7 +13,7 @@ if ($Suite -eq 'Updates') {
     $entry = 'UpdateTests'
 }
 try {
-    & $compiler /nologo /target:exe "/main:$entry" /reference:System.Web.Extensions.dll "/out:$testExe" @sources @tests
+    & $compiler /nologo /target:exe "/main:$entry" /reference:System.Web.Extensions.dll "/win32manifest:$PSScriptRoot\..\app.manifest" "/out:$testExe" @sources @tests
     if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
     $start = [System.Diagnostics.ProcessStartInfo]::new($testExe)
     $start.UseShellExecute = $false

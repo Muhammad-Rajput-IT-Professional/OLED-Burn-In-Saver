@@ -27,6 +27,16 @@ namespace OLEDSaver
         private int _uiDpi = 96;
         private bool _uiReady;
         private readonly List<Font> _uiFonts = new List<Font>();
+        private readonly List<UiLayout> _uiLayout = new List<UiLayout>();
+
+        private sealed class UiLayout
+        {
+            internal Control Control;
+            internal Rectangle Bounds;
+            internal Padding Padding;
+            internal float FontSize;
+            internal FontStyle FontStyle;
+        }
 
         // Core engines
         private AppSettings _settings;
@@ -111,6 +121,7 @@ namespace OLEDSaver
             DiagnosticLog.SetEnabled(_settings.DiagnosticsEnabled);
 
             InitializeForm();
+            CaptureUiLayout(this);
             _uiReady = true;
             ApplyUiDpi(ReadWindowDpi());
             InitializeTray();
@@ -165,6 +176,7 @@ namespace OLEDSaver
             headerPanel.Location = new Point(0, 0);
             headerPanel.Size = new Size(this.ClientSize.Width, 84);
             headerPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            headerPanel.Dock = DockStyle.Top;
             headerPanel.BackColor = ColBg;
 
             Label titleLabel = new Label();
@@ -206,8 +218,10 @@ namespace OLEDSaver
             contentPanel.Size = new Size(this.ClientSize.Width, this.ClientSize.Height - headerPanel.Height);
             contentPanel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             contentPanel.AutoScroll = true;
+            contentPanel.Dock = DockStyle.Fill;
             contentPanel.Padding = new Padding(24, 8, 24, 24);
             this.Controls.Add(contentPanel);
+            contentPanel.BringToFront();
 
             int yOffset = 14;
 
@@ -815,46 +829,84 @@ namespace OLEDSaver
             }
         }
 
-        private static void CollectUiControls(Control parent, List<Control> controls)
+        private void CaptureUiLayout(Control parent)
         {
-            controls.Add(parent);
-            foreach (Control child in parent.Controls) CollectUiControls(child, controls);
+            _uiLayout.Add(new UiLayout { Control = parent, Bounds = parent.Bounds,
+                Padding = parent.Padding, FontSize = parent.Font.Size, FontStyle = parent.Font.Style });
+            foreach (Control child in parent.Controls) CaptureUiLayout(child);
         }
 
         internal void ApplyUiDpi(int dpi)
         {
-            if (!_uiReady || dpi <= 0 || dpi == _uiDpi) return;
-            float factor = (float)dpi / _uiDpi;
-            List<Control> controls = new List<Control>();
-            CollectUiControls(this, controls);
+            if (!_uiReady || dpi <= 0) return;
+            float factor = dpi / 96f;
             List<Font> fonts = new List<Font>();
-            foreach (Control control in controls)
+            foreach (UiLayout layout in _uiLayout)
             {
-                Font old = control.Font;
-                fonts.Add(new Font(old.FontFamily, old.Size * factor, old.Style, GraphicsUnit.Pixel));
-                control.SuspendLayout();
+                fonts.Add(new Font("Segoe UI", layout.FontSize * factor, layout.FontStyle, GraphicsUnit.Pixel));
+                layout.Control.SuspendLayout();
             }
             try
             {
-                Scale(new SizeF(factor, factor));
-                for (int i = 0; i < controls.Count; i++) controls[i].Font = fonts[i];
+                foreach (UiLayout layout in _uiLayout)
+                {
+                    Panel panel = layout.Control as Panel;
+                    if (panel != null && panel.AutoScroll) panel.AutoScrollPosition = Point.Empty;
+                }
+                for (int i = 0; i < _uiLayout.Count; i++)
+                {
+                    UiLayout layout = _uiLayout[i];
+                    Control control = layout.Control;
+                    control.Font = fonts[i];
+                    control.Padding = new Padding((int)Math.Round(layout.Padding.Left * factor),
+                        (int)Math.Round(layout.Padding.Top * factor), (int)Math.Round(layout.Padding.Right * factor),
+                        (int)Math.Round(layout.Padding.Bottom * factor));
+                    if (control != this)
+                        control.Bounds = new Rectangle((int)Math.Round(layout.Bounds.X * factor),
+                            (int)Math.Round(layout.Bounds.Y * factor), (int)Math.Round(layout.Bounds.Width * factor),
+                            (int)Math.Round(layout.Bounds.Height * factor));
+                }
                 _uiDpi = dpi;
+                if (WindowState == FormWindowState.Normal)
+                    Size = new Size((int)Math.Round(_uiLayout[0].Bounds.Width * factor),
+                        (int)Math.Round(_uiLayout[0].Bounds.Height * factor));
             }
             finally
             {
-                for (int i = controls.Count - 1; i >= 0; i--) controls[i].ResumeLayout(true);
+                for (int i = _uiLayout.Count - 1; i >= 0; i--) _uiLayout[i].Control.ResumeLayout(true);
             }
             foreach (Font font in _uiFonts) font.Dispose();
             _uiFonts.Clear();
             _uiFonts.AddRange(fonts);
             FitUiToWorkingArea(Screen.FromHandle(Handle).WorkingArea);
+            LayoutCards();
+        }
+
+        private void LayoutCards()
+        {
+            if (!_uiReady) return;
+            int margin = (int)Math.Round(24f * _uiDpi / 96f);
+            foreach (UiLayout layout in _uiLayout)
+            {
+                Panel panel = layout.Control as Panel;
+                if (panel == null || !panel.AutoScroll) continue;
+                foreach (Control card in panel.Controls)
+                    card.Width = Math.Max(1, panel.ClientSize.Width - margin * 2);
+            }
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            LayoutCards();
         }
 
         private void FitUiToWorkingArea(Rectangle workingArea)
         {
             MinimumSize = new Size(Math.Min((int)Math.Round(680f * _uiDpi / 96f), workingArea.Width),
                 Math.Min((int)Math.Round(750f * _uiDpi / 96f), workingArea.Height));
-            Size = new Size(Math.Min(Width, workingArea.Width), Math.Min(Height, workingArea.Height));
+            if (WindowState == FormWindowState.Normal)
+                Size = new Size(Math.Min(Width, workingArea.Width), Math.Min(Height, workingArea.Height));
         }
 
         private void InitializeTray()
