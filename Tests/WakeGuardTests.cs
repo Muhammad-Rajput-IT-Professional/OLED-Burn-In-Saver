@@ -119,9 +119,57 @@ internal static class WakeGuardTests
             Assert(requests == 1, "Confirmed fallback input must work across tick rollover.");
         }
 
+        TestPolledPressEdges();
         TestWakeDispatch();
         TestBlockedUiRecovery();
         Console.WriteLine("PASS: missing raw input, OS input fallback, Escape, wake acknowledgment, blocked UI recovery.");
+    }
+
+    private static void TestPolledPressEdges()
+    {
+        int requests = 0;
+        using (BlackoutWakeGuard guard = new BlackoutWakeGuard(() => requests++, () => { }))
+        {
+            bool[] pressed = new bool[255];
+            pressed[0x10] = true;
+            guard.Begin(761206937, 761197421, true, pressed);
+            guard.CheckPolledInput(761227500, 761227437, pressed);
+            Assert(requests == 0,
+                "Surface timestamp update at 20563ms plus an already-held state must not wake.");
+            guard.CheckPolledInput(761257500, 761257437, pressed);
+            Assert(requests == 0, "Periodic dock timestamps must not wake against a stuck key.");
+            pressed[1] = true;
+            guard.CheckPolledInput(761257550, 761257540, pressed);
+            Assert(requests == 1, "A new mouse-button press must wake even with another key stuck.");
+
+            requests = 0;
+            pressed = new bool[255];
+            guard.Begin(1000, 900, true, pressed);
+            pressed[0x41] = true;
+            guard.CheckPolledInput(1200, 1200, pressed);
+            guard.CheckPolledInput(2600, 2600, pressed);
+            Assert(requests == 0, "A key pressed during settling must not become a later fallback wake.");
+            pressed[0x41] = false;
+            guard.CheckPolledInput(2650, 2650, pressed);
+            Assert(requests == 0, "Key releases must not request wake.");
+            pressed[0x41] = true;
+            guard.CheckPolledInput(2700, 2690, pressed);
+            Assert(requests == 1, "A released and newly pressed key must retain independent fallback wake.");
+
+            requests = 0;
+            pressed = new bool[255];
+            guard.Begin(1000, 900, true, pressed);
+            pressed[0x41] = true;
+            guard.CheckPolledInput(5000, 3000, pressed);
+            Assert(requests == 0, "An old post-blackout timestamp must not corroborate a new state.");
+            guard.CheckPolledInput(5050, 5050, pressed);
+            Assert(requests == 0, "A press without a recent timestamp must not be reused later.");
+            pressed[0x1B] = true;
+            guard.CheckPolledInput(5100, 5050, pressed);
+            Assert(requests == 1, "Escape must still work with no matching timestamp or raw delivery.");
+            guard.Stop();
+        }
+        Console.WriteLine("PASS: Surface held-state wake regression, polling edges, release/repress, settling and fresh timestamps.");
     }
 
     private static void TestWakeDispatch()

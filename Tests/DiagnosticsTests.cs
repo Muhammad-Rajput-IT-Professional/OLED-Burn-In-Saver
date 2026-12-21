@@ -49,8 +49,8 @@ internal static class DiagnosticsTests
             string exported = Path.Combine(root, "export.txt");
             DiagnosticLog.Export(exported);
             text = File.ReadAllText(exported);
-            Assert(text.Contains(new string('x', 100)) && text.Contains("watchdog.wake source=confirmed-windows-input") &&
-                text.Contains("watchdog.input-ignored reason=no-pressed-input") && text.Contains("inputAgeMs=") &&
+            Assert(text.Contains(new string('x', 100)) && text.Contains("watchdog.wake source=windows-input-press-edge") &&
+                text.Contains("watchdog.input-ignored reason=no-new-press") && text.Contains("inputAgeMs=") &&
                 text.Contains("watchdog.wake source=escape") && text.Contains("watchdog.wake source=controller") &&
                 text.Contains("watchdog.exit") && text.Contains("source=raw-mouse-absolute") &&
                 text.Contains("source=raw-keyboard") && text.Contains("blackout.ended"),

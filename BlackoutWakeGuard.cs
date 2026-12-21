@@ -31,6 +31,7 @@ namespace OLEDSaver
         private uint _requestTick;
         private uint _rawInputTick;
         private bool _expectRawInput;
+        private bool[] _pressedInput;
         internal Func<bool> ControllerActive { get; set; }
 
         internal BlackoutWakeGuard(Action requestWake, Action emergencyExit)
@@ -46,7 +47,7 @@ namespace OLEDSaver
             _timer.Change(50, 50);
         }
 
-        internal void Begin(uint now, uint inputTick, bool expectRawInput)
+        internal void Begin(uint now, uint inputTick, bool expectRawInput, bool[] pressedInput = null)
         {
             lock (_sync)
             {
@@ -54,6 +55,7 @@ namespace OLEDSaver
                 _startTick = _rawInputTick = now;
                 _inputTick = inputTick;
                 _expectRawInput = expectRawInput;
+                _pressedInput = pressedInput == null ? ReadPressedInput() : (bool[])pressedInput.Clone();
                 _wakeRequested = false;
                 _armed = true;
             }
@@ -69,6 +71,7 @@ namespace OLEDSaver
             lock (_sync)
             {
                 _armed = false;
+                _pressedInput = null;
                 if (!_disposed) _timer.Change(Timeout.Infinite, Timeout.Infinite);
             }
         }
@@ -82,21 +85,42 @@ namespace OLEDSaver
 
         private void Poll(object state)
         {
-            Check(unchecked((uint)Environment.TickCount), ReadInputTick(),
-                (GetAsyncKeyState(0x1B) & 0x8000) != 0, ControllerActive != null && ControllerActive(), null);
+            lock (_sync)
+            {
+                if (!_armed || _disposed) return;
+                bool[] pressed = ReadPressedInput();
+                uint inputTick = ReadInputTick();
+                CheckPolledInput(unchecked((uint)Environment.TickCount), inputTick, pressed,
+                    ControllerActive != null && ControllerActive());
+            }
         }
 
-        private static bool IsInputPressed()
+        private static bool[] ReadPressedInput()
         {
+            bool[] pressed = new bool[255];
             for (int key = 1; key < 255; key++)
             {
-                if ((GetAsyncKeyState(key) & 0x8000) != 0) return true;
+                pressed[key] = (GetAsyncKeyState(key) & 0x8000) != 0;
             }
-            return false;
+            return pressed;
+        }
+
+        internal void CheckPolledInput(uint now, uint inputTick, bool[] pressed, bool controllerActive = false)
+        {
+            lock (_sync)
+            {
+                if (!_armed || _disposed) return;
+                bool newPress = false;
+                for (int key = 1; key < pressed.Length; key++)
+                    if (pressed[key] && _pressedInput != null && !_pressedInput[key]) newPress = true;
+                // Remember only the current state, including during settling/raw-input suppression.
+                _pressedInput = (bool[])pressed.Clone();
+                Check(now, inputTick, pressed[0x1B], controllerActive, newPress);
+            }
         }
 
         internal void Check(uint now, uint inputTick, bool escapeDown, bool controllerActive = false,
-            bool? inputPressed = false)
+            bool newPress = false)
         {
             lock (_sync)
             {
@@ -126,12 +150,12 @@ namespace OLEDSaver
                     inputAge < unchecked(now - baseline);
                 bool fallbackCandidate = !settling && !rawInputArriving && inputChanged &&
                     inputAge < elapsed;
-                bool confirmedInput = fallbackCandidate && (inputPressed ?? IsInputPressed());
+                bool confirmedInput = fallbackCandidate && inputAge <= 250 && newPress;
                 _inputTick = inputTick;
                 if (!settling && !rawInputArriving && inputTick != baseline && !confirmedInput)
                 {
                     DiagnosticLog.Write("watchdog.input-ignored",
-                        "reason=" + (fallbackCandidate ? "no-pressed-input" : "stale-timestamp") +
+                        "reason=" + (!fallbackCandidate || inputAge > 250 ? "stale-timestamp" : "no-new-press") +
                         " nowTick=" + now + " inputTick=" + inputTick + " inputAgeMs=" + inputAge +
                         " elapsedMs=" + elapsed);
                 }
@@ -142,7 +166,7 @@ namespace OLEDSaver
                     confirmedInput)
                 {
                     DiagnosticLog.Write("watchdog.wake", "source=" +
-                        (escapeDown ? "escape" : controllerActive ? "controller" : "confirmed-windows-input") +
+                        (escapeDown ? "escape" : controllerActive ? "controller" : "windows-input-press-edge") +
                         " elapsedMs=" + elapsed + " nowTick=" + now + " inputAgeMs=" + inputAge +
                         " inputTick=" + inputTick + " baselineTick=" + baseline +
                         " rawAgeMs=" + unchecked(now - _rawInputTick) + " expectRaw=" + _expectRawInput);
@@ -159,6 +183,7 @@ namespace OLEDSaver
             lock (_sync)
             {
                 _armed = false;
+                _pressedInput = null;
                 _disposed = true;
                 _timer.Dispose();
             }

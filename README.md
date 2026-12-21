@@ -26,7 +26,7 @@ When standard Windows power management puts monitors to sleep:
 ---
 
 ## 🔒 100% Privacy (Zero Key Logging)
-Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely to measure idle duration. A separate recovery watchdog checks Escape and, when fresh Windows input needs confirmation, whether a keyboard key or mouse button is currently pressed. Typed text, individual key codes, and keystroke history are **never** captured or logged.
+Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely to measure idle duration. During blackout a separate recovery watchdog checks Escape and compares transient keyboard/mouse-button pressed states between polls to detect a new press, rather than a held or stuck state. These states are discarded when recovery stops. Typed text and keystroke history are never recorded; individual key codes and pressed-state details are never written to diagnostic logs.
 
 ---
 
@@ -59,7 +59,7 @@ Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely
 | **Update Check** | The GUI shows the installed version and checks the latest stable GitHub release on demand. When newer, **Download Update** opens the official EXE download in your browser. The app does not download, run, or replace executables itself. |
 | **High-DPI GUI** | Text, buttons, badges and spacing scale together for 4K TVs and high-DPI laptops, including when moving the window between monitors with different scaling. The window fits the monitor's working area, with scrolling for the remaining settings. |
 | **Dock / Resolution Changes** | Overlay panels track current physical monitor bounds, including the switch from a lower-resolution fullscreen game back to the desktop. Cursor-coordinate jumps alone do not dismiss blackout; absolute pointing devices keep separate position histories that reset on display changes. |
-| **Blackout Recovery** | If raw events stop, independent polling can wake on a fresh Windows input timestamp confirmed by a currently pressed key or mouse button. Timestamp-only dock reports and cursor jumps do not dismiss blackout. **Escape** requests wake even if normal input delivery fails. If the saver cannot process a wake request within 2 seconds, a background watchdog exits the saver to remove its black windows rather than leave the desktop covered. |
+| **Blackout Recovery** | If raw events stop, independent polling can wake on a recent post-blackout Windows input timestamp confirmed by a newly pressed key or mouse button. Held/stuck states, timestamp-only dock reports and cursor jumps do not dismiss blackout. **Escape** requests wake even if normal input delivery fails. If the saver cannot process a wake request within 2 seconds, a background watchdog exits the saver to remove its black windows rather than leave the desktop covered. |
 
 ---
 
