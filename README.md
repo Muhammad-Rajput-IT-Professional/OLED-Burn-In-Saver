@@ -47,6 +47,7 @@ Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely
 | **Dual Inactivity Modes** | Choose between **Keyboard Inactivity Only** (ideal for reading/watching) or **Keyboard + Mouse Inactivity**. |
 | **Two Idle Protection Modes** | **Pure OLED Blackout Overlay** (instant 0ms wake, per-monitor) OR **Hardware Screen Power Off** (cuts video signal to all displays). |
 | **Per-Display Selection** | Choose any individual display or combination in Overlay mode. Non-selected displays stay untouched. |
+| **Effective Display Checks** | Checkboxes show the displays that will be affected. An empty or disconnected saved selection falls back to all displays, visibly checked and marked **DEFAULT**. **Reset to All** restores this fallback. Hardware standby shows all displays checked because it always affects every monitor. |
 | **Instant Wake-Up** | Moving the mouse (configurable sensitivity), clicking, or pressing any key immediately dismisses the action. |
 | **Global Hotkey** | Press **`Ctrl + Alt + B`** anywhere in Windows to trigger the action immediately; press it again to dismiss blackout. |
 | **System Tray** | Minimizes to the notification area with a live countdown tooltip and right-click quick menu. |

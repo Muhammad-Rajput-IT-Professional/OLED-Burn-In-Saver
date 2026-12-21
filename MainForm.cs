@@ -84,6 +84,7 @@ namespace OLEDSaver
         private Label _lblActionHint;
 
         private Label _lblDisplaysTitle;
+        private bool _loadingDisplays;
         private CheckedListBox _clbDisplays;
         private Button _btnSelectAllDisplays;
         private Button _btnClearAllDisplays;
@@ -440,7 +441,7 @@ namespace OLEDSaver
             _btnSelectAllDisplays.Click += (s, e) => SetAllDisplaysChecked(true);
             cardDisplays.Controls.Add(_btnSelectAllDisplays);
 
-            _btnClearAllDisplays = CreateStyledButton("Clear All", ColButtonDark, ColTextPrimary, false);
+            _btnClearAllDisplays = CreateStyledButton("Reset to All", ColButtonDark, ColTextPrimary, false);
             _btnClearAllDisplays.Location = new Point(142, _btnSelectAllDisplays.Top);
             _btnClearAllDisplays.Size = new Size(110, 28);
             _btnClearAllDisplays.Click += (s, e) => SetAllDisplaysChecked(false);
@@ -1053,32 +1054,51 @@ namespace OLEDSaver
         private void LoadDisplays()
         {
             _displays = DisplayHelper.GetConnectedDisplays(_settings.SelectedDisplayIds);
-            _clbDisplays.Items.Clear();
+            RenderDisplaySelection();
+        }
 
-            for (int i = 0; i < _displays.Count; i++)
+        private void RenderDisplaySelection()
+        {
+            bool fallbackToAll = !_displays.Exists(d => d.IsSelected);
+            bool powerOff = _settings.ScreenAction == "HardwarePowerOff";
+            _loadingDisplays = true;
+            _clbDisplays.BeginUpdate();
+            try
             {
-                DisplayInfo d = _displays[i];
-                _clbDisplays.Items.Add(d.DisplayText, d.IsSelected);
+                _clbDisplays.Items.Clear();
+                foreach (DisplayInfo d in _displays)
+                    _clbDisplays.Items.Add(d.DisplayText, powerOff || fallbackToAll || d.IsSelected);
             }
+            finally
+            {
+                _clbDisplays.EndUpdate();
+                _loadingDisplays = false;
+            }
+            if (!powerOff)
+                _lblDisplaysTitle.Text = fallbackToAll
+                    ? "TARGET DISPLAYS TO BLACKOUT (ALL DISPLAYS - DEFAULT)"
+                    : "TARGET DISPLAYS TO BLACKOUT (OVERLAY MODE)";
         }
 
         private void ClbDisplays_ItemCheck(object sender, ItemCheckEventArgs e)
         {
+            if (_loadingDisplays) return;
             if (e.Index >= 0 && e.Index < _displays.Count)
             {
+                for (int i = 0; i < _displays.Count; i++)
+                    _displays[i].IsSelected = _clbDisplays.GetItemChecked(i);
                 _displays[e.Index].IsSelected = (e.NewValue == CheckState.Checked);
                 SaveSelectedDisplays();
+                // ItemCheck fires before the check state is committed.
+                BeginInvoke(new Action(() => { if (!IsDisposed) LoadDisplays(); }));
             }
         }
 
         private void SetAllDisplaysChecked(bool checkedState)
         {
-            for (int i = 0; i < _clbDisplays.Items.Count; i++)
-            {
-                _clbDisplays.SetItemChecked(i, checkedState);
-                if (i < _displays.Count) _displays[i].IsSelected = checkedState;
-            }
+            foreach (DisplayInfo d in _displays) d.IsSelected = checkedState;
             SaveSelectedDisplays();
+            LoadDisplays();
         }
 
         private void SaveSelectedDisplays()
@@ -1156,6 +1176,7 @@ namespace OLEDSaver
                 _btnClearAllDisplays.ForeColor = ColTextPrimary;
                 _btnRefreshDisplays.ForeColor = ColTextSecondary;
             }
+            LoadDisplays();
         }
 
         private void ApplySettingsToUI()
